@@ -17,6 +17,8 @@ DECLARE_CONFIG(ModConfig) {
     CONFIG_VALUE(MaxTracksPerPlaylist, int, "Tracks per playlist", 16);
     CONFIG_VALUE(MinClearRate, int, "Min Clear Rate", 50,
                  "Minimum rough clear estimate for unplayed personal charts, BeatLeader modifier replays that raise the chart's stars, and personalized clan suggestions. Legacy clan mode uses its clearability cutoff as maximum stars. At 0%, the threshold, chance adjustment, and legacy star cap are disabled.");
+    CONFIG_VALUE(ReplayGracePeriodDays, int, "Replay Grace Period", 1,
+                 "On refresh, hide recently failed charts and recently cleared replays from personal playlists.");
     CONFIG_VALUE(SeparateNewAndRepeatTracks, bool, "Separate New and Repeat Tracks", false,
                  "Create separate Not Played and To Improve playlists per leaderboard. Off combines both into one PP Gain playlist. Applies on refresh.");
     CONFIG_VALUE(RecordLocalAttempts, bool, "Record local attempts", true,

@@ -116,7 +116,8 @@ class RefreshRun {
     }
 
     bool RefreshPlaylist(const std::string &service, const std::string &playerId, int limit, double minClearRate,
-                         bool separateNewAndRepeatTracks, ScoreHistory &history, StarRange *beatLeaderNotPlayedRange = nullptr,
+                         bool separateNewAndRepeatTracks, int replayGracePeriodDays,
+                         ScoreHistory &history, StarRange *beatLeaderNotPlayedRange = nullptr,
                          bool beatLeaderModifiers = false) {
         if (playerId.empty()) {
             PublishAbilityPreview(service, {}, "Enter a player ID in RankedTools settings.");
@@ -128,7 +129,8 @@ class RefreshRun {
         // Finish fetching the replacement layout before writing or pruning files.
         for (size_t i = 0; i < kinds.size(); ++i) {
             const bool fetched = FetchRecommendations(service, playerId, kinds[i], limit, playlists[i], error,
-                                                      minClearRate, beatLeaderNotPlayedRange, &history, beatLeaderModifiers);
+                                                      minClearRate, beatLeaderNotPlayedRange, &history, beatLeaderModifiers,
+                                                      replayGracePeriodDays);
             if (i == 0)
                 PublishAbilityPreview(service, history.scores,
                                       history.loaded ? "" : "Profile could not be loaded: " + error);
@@ -161,7 +163,8 @@ class RefreshRun {
         bool success = true;
         for (size_t i = 0; i < kinds.size(); ++i) {
             if (!FetchAccSaberRecommendations(settings.accSaberPlayerId, settings.accSaberCategory,
-                kinds[i], settings.limit, settings.minClearRate, history, lists[i], error)) { success = false; break; }
+                kinds[i], settings.limit, settings.minClearRate, history, lists[i], error,
+                settings.replayGracePeriodDays)) { success = false; break; }
         }
         for (size_t i = 1; i < kAccSaberCategories.size(); ++i) {
             const auto category = std::string(kAccSaberCategories[i]);
@@ -300,7 +303,8 @@ class RefreshRun {
                 if (settings.enableBeatLeader)
                     success = timed("BeatLeader", [&] {
                         return RefreshPlaylist("BeatLeader", settings.beatLeaderPlayerId, limit, minClearRate,
-                                               settings.separateNewAndRepeatTracks, beatLeaderHistory, &beatLeaderNotPlayedRange,
+                                               settings.separateNewAndRepeatTracks, settings.replayGracePeriodDays,
+                                               beatLeaderHistory, &beatLeaderNotPlayedRange,
                                                settings.beatLeaderModifiers);
                     });
                 if (settings.enableClanPlaylist)
@@ -316,7 +320,8 @@ class RefreshRun {
             scoreSaberTask = [&] {
                 return timed("ScoreSaber", [&] {
                     return RefreshPlaylist("ScoreSaber", settings.scoreSaberPlayerId, limit, minClearRate,
-                                           settings.separateNewAndRepeatTracks, scoreSaberHistory);
+                                           settings.separateNewAndRepeatTracks, settings.replayGracePeriodDays,
+                                           scoreSaberHistory);
                 });
             };
         }

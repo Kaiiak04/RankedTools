@@ -14,6 +14,7 @@ struct RefreshSettings {
     int requiredSyncScoreboards{2};
     int limit{16};
     double minClearRate{0.50};
+    int replayGracePeriodDays{kDefaultReplayGracePeriodDays};
     bool separateNewAndRepeatTracks{false};
     bool importAttempts{true};
     bool enableBeatLeader{true};

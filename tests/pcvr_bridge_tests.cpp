@@ -17,6 +17,7 @@ int checks{};
 std::mutex barrierMutex;
 std::condition_variable barrier;
 bool entered{}, releaseWorker{};
+int capturedReplayGracePeriodDays{-1};
 #define CHECK(x)                                                                                                       \
     do {                                                                                                               \
         ++checks;                                                                                                      \
@@ -43,6 +44,7 @@ namespace rankedpractice {
 RefreshResult RunRefresh(const RefreshSettings &settings, const RefreshObserver &observer) {
     {
         std::unique_lock lock(barrierMutex);
+        capturedReplayGracePeriodDays = settings.replayGracePeriodDays;
         entered = true;
         barrier.notify_all();
         barrier.wait(lock, [] { return releaseWorker; });
@@ -138,6 +140,7 @@ int main() {
         barrier.notify_all();
         worker.join();
         CHECK(workerError.empty());
+        CHECK(capturedReplayGracePeriodDays == 1);
         snapshot = Call(R"({"command":"snapshot"})");
         CHECK(!snapshot["running"].GetBool());
         CHECK(snapshot["succeeded"].GetBool());
@@ -162,7 +165,8 @@ int main() {
         rt_free(pixels);
         CHECK(rt_chart(-1, &pixels, &size, &width, &height) == 0 && pixels == nullptr && size == 0);
         CHECK(rt_chart(1, &pixels, &size, &width, &height) == 0 && pixels == nullptr);
-        Call(R"({"command":"refresh","beatLeaderPlayerId":"76561198000000001","enableScoreSaber":false,"enableClanPlaylist":false,"separateNewAndRepeatTracks":true,"beatLeaderModifiers":true})");
+        Call(R"({"command":"refresh","beatLeaderPlayerId":"76561198000000001","enableScoreSaber":false,"enableClanPlaylist":false,"separateNewAndRepeatTracks":true,"beatLeaderModifiers":true,"replayGracePeriodDays":3})");
+        CHECK(capturedReplayGracePeriodDays == 3);
         snapshot = Call(R"({"command":"snapshot"})");
         CHECK(snapshot["playlists"].Size() == 2);
         CHECK(snapshot["playlists"][0]["kind"].GetDouble() == 0 && snapshot["playlists"][0]["ready"].GetBool());
@@ -170,7 +174,8 @@ int main() {
         const auto& modified = snapshot["playlists"][0]["entries"][0];
         CHECK(std::string(modified["recommendedModifier"].GetString()) == "Faster Song (1.20×)");
         CHECK(modified["effectiveStars"].GetDouble() == 4.25);
-        Call(R"({"command":"refresh","beatLeaderPlayerId":"76561198000000001","enableScoreSaber":false,"enableClanPlaylist":false,"separateNewAndRepeatTracks":false})");
+        Call(R"({"command":"refresh","beatLeaderPlayerId":"76561198000000001","enableScoreSaber":false,"enableClanPlaylist":false,"separateNewAndRepeatTracks":false,"replayGracePeriodDays":99})");
+        CHECK(capturedReplayGracePeriodDays == 7);
         snapshot = Call(R"({"command":"snapshot"})");
         CHECK(snapshot["playlists"].Size() == 1);
         CHECK(snapshot["playlists"][0]["kind"].GetDouble() == 2 && snapshot["playlists"][0]["ready"].GetBool());

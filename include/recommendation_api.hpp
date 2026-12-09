@@ -80,7 +80,7 @@ bool FetchSyncPlaylist(const std::vector<SyncAccount>& accounts, int requiredSco
                        std::vector<MapEntry>& entries, std::string& error);
 bool FetchAccSaberRecommendations(const std::string& playerId, const std::string& category,
     ListKind kind, int limit, double minClearRate, ScoreHistory& history,
-    std::vector<MapEntry>& entries, std::string& error);
+    std::vector<MapEntry>& entries, std::string& error, int replayGracePeriodDays = 0);
 
 bool FetchSyncPlaylist(const std::string& beatLeaderPlayerId, const std::string& scoreSaberPlayerId,
                        std::vector<MapEntry>& entries, std::string& error,
@@ -95,7 +95,8 @@ bool FetchRecommendations(const std::string& service,
                           double minClearRate,
                           StarRange* beatLeaderNotPlayedRange = nullptr,
                           ScoreHistory* history = nullptr,
-                          bool beatLeaderModifiers = false);
+                          bool beatLeaderModifiers = false,
+                          int replayGracePeriodDays = 0);
 
 bool FetchBeatLeaderNotPlayedStarRange(const std::string& playerId,
                                        double minClearRate,

@@ -245,7 +245,8 @@ void LoadAccAttempts(ScoreHistory& history, const HttpGetter& get, bool pace) {
 }
 bool FetchAccRecommendationsInternal(const std::string& id, const std::string& category,
     ListKind kind, int limit, double minClearRate, ScoreHistory& history,
-    std::vector<MapEntry>& entries, std::string& error, const HttpGetter& get = HttpGet, bool pace = true) {
+    std::vector<MapEntry>& entries, std::string& error, const HttpGetter& get = HttpGet, bool pace = true,
+    int replayGracePeriodDays = 0) {
     entries.clear(); error.clear();
     if (!LoadAccHistory(id, history, error, get, pace, true)) return false;
     for (const auto& chart : history.accCatalog) if (chart.categoryCode.empty() || !chart.difficulties[0].complexity || chart.maxScore <= 0) {
@@ -259,6 +260,6 @@ bool FetchAccRecommendationsInternal(const std::string& id, const std::string& c
         " before it can predict accuracy. Previous playlist preserved."; return false; }
     LoadAccAttempts(history, get, pace);
     entries = SelectAccSaberRecommendations(history.accCatalog, history.scores, history.accCategories,
-        history.attempts, filter, kind, limit, minClearRate);
+        history.attempts, filter, kind, limit, minClearRate, replayGracePeriodDays);
     return true;
 }

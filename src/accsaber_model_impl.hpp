@@ -61,8 +61,10 @@ AbilityChart BuildAccSaberAbilityChart(const std::vector<MapEntry>& scores, cons
 
 std::vector<MapEntry> SelectAccSaberRecommendations(const std::vector<MapEntry>& catalog,
     const std::vector<MapEntry>& scores, const std::vector<AccSaberCategory>& categories,
-    const std::vector<Attempt>& attempts, const std::string& filter, ListKind kind, int limit, double minClearRate) {
+    const std::vector<Attempt>& attempts, const std::string& filter, ListKind kind, int limit,
+    double minClearRate, int replayGracePeriodDays) {
     minClearRate = std::isfinite(minClearRate) ? std::clamp(minClearRate, 0.0, .95) : .5;
+    const auto gracePeriod = BuildGracePeriodCharts(scores, attempts, replayGracePeriodDays);
     std::vector<MapEntry> eligible;
     for (const auto& category : categories) {
         if (filter == "overall" ? !category.countForOverall : category.code != filter) continue;
@@ -101,6 +103,7 @@ std::vector<MapEntry> SelectAccSaberRecommendations(const std::vector<MapEntry>&
             const auto existing = best.find(key);
             const bool played = existing != best.end() && !existing->second.noFail;
             if ((kind == ListKind::NotPlayed && played) || (kind == ListKind::ToImprove && !played)) continue;
+            if (gracePeriod.Hides(key, played)) continue;
             const double complexity = *chart.difficulties[0].complexity;
             const double predictedScore = std::floor(accuracy.Predict(complexity) * chart.maxScore);
             if (existing != best.end() && predictedScore <= existing->second.scoreNoMods) continue;

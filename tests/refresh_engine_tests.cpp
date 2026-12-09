@@ -39,7 +39,7 @@ std::string PlaylistFileName(const std::string &service, ListKind kind) {
 std::string PlaylistTitle(const std::string &service, ListKind kind) { return PlaylistFileName(service, kind); }
 std::string ClanPlaylistFileName(const std::string &clan, bool all) { return clan + (all ? "_all" : "_main"); }
 bool FetchRecommendations(const std::string &service, const std::string &, ListKind kind, int, std::vector<MapEntry> &entries,
-                          std::string &error, double, StarRange *, ScoreHistory *history, bool modifiers) {
+                          std::string &error, double, StarRange *, ScoreHistory *history, bool modifiers, int) {
     std::lock_guard lock(mutex);
     ++fetches;
     if (service == "BeatLeader") capturedBeatLeaderModifiers = modifiers;
@@ -101,7 +101,7 @@ bool SaveClanSearchState(const std::string &, const std::string &, const ClanSea
 }
 bool HasAccSaberEvidence(const std::vector<MapEntry>& scores, const std::string&) { return !scores.empty(); }
 bool FetchAccSaberRecommendations(const std::string&, const std::string&, ListKind, int, double,
-    ScoreHistory& history, std::vector<MapEntry>& entries, std::string& error) {
+    ScoreHistory& history, std::vector<MapEntry>& entries, std::string& error, int) {
     ++fetches;
     if (failFetch) { error = "AccSaber unavailable"; return false; }
     history.loaded = true; history.scores.resize(1); entries.resize(1); return true;

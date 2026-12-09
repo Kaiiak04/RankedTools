@@ -228,6 +228,8 @@ RefreshSettings Settings(const Json &j) {
     s.limit = static_cast<int>(std::clamp(Number(j, "limit", 16), 1.0, 100.0));
     s.minClearRate =
         NormalizeMinClearRatePercent(static_cast<int>(std::clamp(Number(j, "minClearRate", 50), 0.0, 95.0))) / 100.0;
+    s.replayGracePeriodDays = static_cast<int>(std::clamp(
+        Number(j, "replayGracePeriodDays", kDefaultReplayGracePeriodDays), 0.0, static_cast<double>(kMaxReplayGracePeriodDays)));
     s.separateNewAndRepeatTracks = Bool(j, "separateNewAndRepeatTracks", false);
     s.beatLeaderModifiers = Bool(j, "beatLeaderModifiers", false);
     s.importAttempts = Bool(j, "importAttempts", true);

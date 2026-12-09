@@ -559,6 +559,54 @@ void BeatLeaderOneSaberGain() {
     check(ListKind::Combined, true, true);
 }
 
+void ReplayGracePeriod() {
+    const double now = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+    constexpr double day = 86400;
+    for (auto system : {RatingSystem::BeatLeader, RatingSystem::ScoreSaber}) {
+        ScoreHistory history{true, "123", system, {Score(1, 50), Score(2, 50), Score(3, 50), Score(4, 50)}};
+        history.scores[0].timepost = now - day / 2;
+        history.scores[1].timepost = now - 10 * day;
+        history.scores[3].timepost = now - 8 * day;
+        history.attempts = {
+            {.hash = Hash(2), .difficulty = "ExpertPlus", .outcome = AttemptOutcome::Clear, .timestamp = now - 2.5 * day},
+            {.hash = Hash(3), .difficulty = "ExpertPlus", .outcome = AttemptOutcome::Fail, .timestamp = now - 2.5 * day},
+            {.hash = Hash(3), .difficulty = "ExpertPlus", .outcome = AttemptOutcome::Clear, .timestamp = now - 60, .practice = true},
+            {.hash = Hash(3), .difficulty = "Expert", .outcome = AttemptOutcome::Clear, .timestamp = now - 60},
+            {.hash = Hash(3), .characteristic = "OneSaber", .difficulty = "ExpertPlus",
+                .outcome = AttemptOutcome::Clear, .timestamp = now - 60},
+            {.hash = Hash(5), .difficulty = "ExpertPlus", .outcome = AttemptOutcome::Fail, .timestamp = now - 2.5 * day},
+            {.hash = Hash(6), .difficulty = "ExpertPlus", .outcome = AttemptOutcome::Fail, .timestamp = now - 8 * day},
+            {.hash = Hash(6), .difficulty = "ExpertPlus", .outcome = AttemptOutcome::Fail, .timestamp = now - 60, .practice = true},
+            {.hash = Hash(6), .difficulty = "Expert", .outcome = AttemptOutcome::Fail, .timestamp = now - 60},
+            {.hash = Hash(6), .characteristic = "OneSaber", .difficulty = "ExpertPlus",
+                .outcome = AttemptOutcome::Fail, .timestamp = now - 60},
+            {.hash = Hash(6), .difficulty = "ExpertPlus", .outcome = AttemptOutcome::Quit, .timestamp = now - 60},
+            {.hash = Hash(6), .difficulty = "ExpertPlus", .outcome = AttemptOutcome::Restart, .timestamp = now - 60},
+            {.hash = Hash(7), .difficulty = "ExpertPlus", .outcome = AttemptOutcome::Clear, .timestamp = now - 60},
+        };
+        const HttpGetter get = [](const std::string&, std::string& body, std::string&) {
+            body = Page(1, 3, {Chart(5, 7), Chart(6, 7), Chart(7, 7)});
+            return true;
+        };
+        std::string error;
+        const auto pick = [&](ListKind kind, int days, int limit = 16) {
+            std::vector<MapEntry> result;
+            CHECK(FetchServiceRecommendations(system, "123", kind, limit, result, error,
+                0.0, nullptr, &history, get, false, false, false, days));
+            std::set<std::string> hashes;
+            for (const auto& entry : result) hashes.insert(entry.hash);
+            return hashes;
+        };
+        CHECK(pick(ListKind::ToImprove, 0).size() == 4);
+        CHECK((pick(ListKind::ToImprove, 2) == std::set{Hash(2), Hash(3), Hash(4)}));
+        CHECK(pick(ListKind::ToImprove, 3) == std::set{Hash(4)});
+        CHECK(pick(ListKind::ToImprove, 99) == std::set{Hash(4)});
+        CHECK((pick(ListKind::NotPlayed, 2) == std::set{Hash(5), Hash(6), Hash(7)}));
+        CHECK((pick(ListKind::NotPlayed, 3, 2) == std::set{Hash(6), Hash(7)}));
+        CHECK((pick(ListKind::Combined, 3, 3) == std::set{Hash(4), Hash(6), Hash(7)}));
+    }
+}
+
 ScoreHistory ClanTestHistory() {
     ScoreHistory history; history.loaded = true; history.playerId = "123";
     history.scores = {Score(90000)}; return history;
@@ -1445,7 +1493,7 @@ int main(int argc, char** argv) {
         if (argc == 4 && std::string(argv[1]) == "--benchmark-clan-profile") return AuditClanProfile(argv[2], argv[3], true);
         if (argc == 4 && std::string(argv[1]) == "--benchmark-paced-clan-profile") return AuditClanProfile(argv[2], argv[3], true, true);
         DatesAndParsing(); AccuracyTrainingContract(); SigmoidAccuracy(); ModifiersAndPp(); BeatLeaderSpeedRecommendations(); BeatLeaderV4Contract(); PaginationAndCache(); CompleteCandidateBand(); ClansAndSettings(); PersonalizedClanContract(); ClanSearchContract(); ClanRefreshPerformance(); ClanModifierRefresh(); ClanSearchLearning(); ConsecutiveClanRefreshes(); ConsecutiveClanRefreshes(true); LearnedSecondaryClans(); LegacyClanSelection(); LegacyClanRefresh(); LegacyClearRateCap(); ClearRateAndCombinedPlaylists();
-        BeatLeaderOneSaberGain(); AttemptEvidence(); BeatLeaderAttemptReconciliation(); AttemptImportAndStorage();
+        BeatLeaderOneSaberGain(); ReplayGracePeriod(); AttemptEvidence(); BeatLeaderAttemptReconciliation(); AttemptImportAndStorage();
         ActualAttemptSchemas();
         AbilityChartContract();
         ClanIcons();

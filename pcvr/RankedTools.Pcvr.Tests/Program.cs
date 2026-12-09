@@ -33,6 +33,11 @@ static class Program
         Check(PluginConfig.NormalizeRequiredSyncScoreboards(int.MinValue)==2,"Sync lower bound");
         Check(accSnapshot.Value<string>("accSaberPlayerId")=="76561198000000001","AccSaber snapshot stays frozen");
         Check(captured.Value<int>("limit")==16 && captured.Value<int>("minClearRate")==50,"defaults");
+        config.ReplayGracePeriodDays=3;
+        Check(captured.Value<int>("replayGracePeriodDays")==1 && config.CaptureRefresh().Value<int>("replayGracePeriodDays")==3,
+            "replay grace period reaches native request and keeps the default snapshot frozen");
+        Check(PluginConfig.NormalizeReplayGracePeriodDays(-1)==0 && PluginConfig.NormalizeReplayGracePeriodDays(8)==7,
+            "replay grace period bounds");
         Check(captured.Value<bool>("importAttempts") && !captured.Value<bool>("legacyClanPlaylists") && captured.Value<bool?>("separateNewAndRepeatTracks")==false,"mode defaults: combined playlists with separation off");
         Check(!captured.Value<bool>("enableSyncPlaylist"),"Sync is opt-in");
         config.EnableSyncPlaylist=true;

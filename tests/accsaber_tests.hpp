@@ -89,6 +89,32 @@ void AccSaberContract() {
     CHECK(result.size() == 1 && result[0].categoryLabel == "True Acc");
     CHECK(FetchAccRecommendationsInternal("789", "true_acc", ListKind::ToImprove, 16, 0, history, result, error, AccFixtureGet, false));
     CHECK(result.empty()); // Matching the existing unmodified score cannot replace its PB.
+    auto recentReplay = history;
+    recentReplay.scores[0].scoreNoMods = 94000;
+    recentReplay.scores[0].pp = AccSaberAp(.94, 7, c.scoreCurve);
+    recentReplay.scores[0].timepost = now - 60;
+    CHECK(FetchAccRecommendationsInternal("789", "true_acc", ListKind::ToImprove, 16, 0,
+        recentReplay, result, error, AccFixtureGet, false));
+    CHECK(result.size() == 1 && result[0].hash == Hash(1) && result[0].isImprovement);
+    CHECK(FetchAccRecommendationsInternal("789", "true_acc", ListKind::ToImprove, 16, 0,
+        recentReplay, result, error, AccFixtureGet, false, 3));
+    CHECK(result.empty());
+    CHECK(FetchAccRecommendationsInternal("789", "true_acc", ListKind::Combined, 16, 0,
+        recentReplay, result, error, AccFixtureGet, false, 3));
+    CHECK(result.size() == 1 && result[0].hash == Hash(5) && !result[0].isImprovement);
+    recentReplay.scores[0].timepost = now - 8 * 86400;
+    recentReplay.attempts = {
+        {.hash = Hash(1), .difficulty = "ExpertPlus", .outcome = AttemptOutcome::Fail, .timestamp = now - 60},
+        {.hash = Hash(5), .difficulty = "ExpertPlus", .outcome = AttemptOutcome::Fail, .timestamp = now - 60},
+    };
+    CHECK(FetchAccRecommendationsInternal("789", "true_acc", ListKind::Combined, 16, 0,
+        recentReplay, result, error, AccFixtureGet, false));
+    CHECK(result.size() == 2);
+    for (auto kind : {ListKind::NotPlayed, ListKind::ToImprove, ListKind::Combined}) {
+        CHECK(FetchAccRecommendationsInternal("789", "true_acc", kind, 16, 0,
+            recentReplay, result, error, AccFixtureGet, false, 3));
+        CHECK(result.empty());
+    }
     CHECK(!FetchAccRecommendationsInternal("789", "tech_acc", ListKind::Combined, 16, 0, history, result, error, AccFixtureGet, false));
     CHECK(result.empty() && error.find("eligible scores") != std::string::npos);
 

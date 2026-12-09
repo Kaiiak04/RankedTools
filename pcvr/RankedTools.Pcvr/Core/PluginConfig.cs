@@ -21,6 +21,7 @@ public class PluginConfig
     public static int NormalizeRequiredSyncScoreboards(int value) => Math.Max(2,Math.Min(Scoreboards.Length,value));
     public virtual int MaxTracksPerPlaylist { get; set; } = 16;
     public virtual int MinClearRate { get; set; } = 50;
+    public virtual int ReplayGracePeriodDays { get; set; } = 1;
     public virtual bool SeparateNewAndRepeatTracks { get; set; }
     public virtual bool RecordLocalAttempts { get; set; } = true;
     public virtual bool ImportAttemptHistory { get; set; } = true;
@@ -40,6 +41,7 @@ public class PluginConfig
         ["enableAccSaber"] = EnableAccSaber, ["requiredSyncScoreboards"] = NormalizeRequiredSyncScoreboards(RequiredSyncScoreboards),
         ["limit"] = Math.Max(1, Math.Min(100, MaxTracksPerPlaylist)),
         ["minClearRate"] = NormalizeClearRate(MinClearRate),
+        ["replayGracePeriodDays"] = NormalizeReplayGracePeriodDays(ReplayGracePeriodDays),
         ["separateNewAndRepeatTracks"] = SeparateNewAndRepeatTracks, ["importAttempts"] = ImportAttemptHistory,
         ["enableBeatLeader"] = EnableBeatLeader, ["enableScoreSaber"] = EnableScoreSaber,
         ["beatLeaderModifiers"] = BeatLeaderModifiers,
@@ -53,4 +55,6 @@ public class PluginConfig
         var bounded = Math.Max(0, Math.Min(95, value));
         return ((bounded + 2) / 5) * 5;
     }
+
+    public static int NormalizeReplayGracePeriodDays(int value) => Math.Max(0, Math.Min(7, value));
 }

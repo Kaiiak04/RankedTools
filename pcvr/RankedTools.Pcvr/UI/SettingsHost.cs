@@ -74,6 +74,14 @@ internal sealed class SettingsHost : ObservableHost, IDisposable
     [UIValue("track-limit")] public int TrackLimit { get=>Config.MaxTracksPerPlaylist; set=>Config.MaxTracksPerPlaylist=Math.Max(1,Math.Min(100,value)); }
     [UIValue("clear-rate")] public int ClearRate { get=>PluginConfig.NormalizeClearRate(Config.MinClearRate); set=>Config.MinClearRate=PluginConfig.NormalizeClearRate(value); }
     [UIAction("clear-rate-format")] private string FormatClearRate(int value) => PluginConfig.NormalizeClearRate(value)+"%";
+    [UIValue("replay-grace-period")]
+    public int ReplayGracePeriodDays
+    {
+        get => PluginConfig.NormalizeReplayGracePeriodDays(Config.ReplayGracePeriodDays);
+        set => Config.ReplayGracePeriodDays = PluginConfig.NormalizeReplayGracePeriodDays(value);
+    }
+    [UIAction("replay-grace-period-format")] private string FormatReplayGracePeriod(int days) =>
+        days == 0 ? "Off" : days == 1 ? "1 day" : days + " days";
     [UIValue("separate-new-and-repeat-tracks")] public bool SeparateNewAndRepeatTracks { get=>Config.SeparateNewAndRepeatTracks; set=>Config.SeparateNewAndRepeatTracks=value; }
     [UIValue("record-attempts")] public bool RecordAttempts { get=>Config.RecordLocalAttempts; set=>Config.RecordLocalAttempts=value; }
     [UIValue("import-attempts")] public bool ImportAttempts { get=>Config.ImportAttemptHistory; set=>Config.ImportAttemptHistory=value; }

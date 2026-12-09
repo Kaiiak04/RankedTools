@@ -124,6 +124,8 @@ enum class RatingSystem { ScoreSaber, BeatLeader, AccSaber };
 bool IsRecommendationCharacteristic(const std::string& characteristic, RatingSystem system);
 // The settings UI uses whole percentages; recommendation code uses fractions.
 int NormalizeMinClearRatePercent(int percent);
+inline constexpr int kDefaultReplayGracePeriodDays = 1;
+inline constexpr int kMaxReplayGracePeriodDays = 7;
 
 std::vector<MapEntry> SelectRecommendations(std::vector<MapEntry> entries,
                                             ListKind kind,
@@ -134,7 +136,8 @@ std::vector<MapEntry> SelectRecommendations(std::vector<MapEntry> entries,
                                             double minClearRate = 0.50,
                                             bool rankByWeightedGain = false,
                                             const std::vector<Attempt>& attempts = {},
-                                            bool beatLeaderModifiers = false);
+                                            bool beatLeaderModifiers = false,
+                                            int replayGracePeriodDays = 0);
 double EstimateRecommendationTargetStars(const std::vector<MapEntry>& profileScores,
                                          RatingSystem system,
                                          double minClearRate = 0.50,

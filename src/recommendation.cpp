@@ -15,6 +15,7 @@
 #include <locale>
 #include <sstream>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace rankedpractice {
@@ -29,6 +30,34 @@ std::string Canonical(const std::string& value) {
 
 std::string ScoreKey(const MapEntry& entry, const Difficulty& difficulty) {
     return Canonical(entry.hash) + "|" + Canonical(difficulty.characteristic) + "|" + Canonical(difficulty.name);
+}
+
+struct GracePeriodCharts {
+    std::unordered_set<std::string> cleared;
+    std::unordered_set<std::string> failed;
+
+    bool Hides(const std::string& key, bool isReplay) const {
+        return failed.contains(key) || (isReplay && cleared.contains(key));
+    }
+};
+
+GracePeriodCharts BuildGracePeriodCharts(const std::vector<MapEntry>& scores,
+                                         const std::vector<Attempt>& attempts, int days) {
+    GracePeriodCharts charts;
+    if (days <= 0) return charts;
+    const double now = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+    const double cutoff = now - 86400.0 * std::min(days, kMaxReplayGracePeriodDays);
+    const auto recent = [=](double timestamp) { return timestamp > 0.0 && timestamp > cutoff && timestamp <= now; };
+    for (const auto& score : scores) {
+        if (!score.ranked || score.noFail || !recent(score.timepost)) continue;
+        for (const auto& difficulty : score.difficulties) charts.cleared.insert(ScoreKey(score, difficulty));
+    }
+    for (const auto& attempt : attempts) {
+        if (attempt.practice || !recent(attempt.timestamp)) continue;
+        if (attempt.outcome == AttemptOutcome::Clear) charts.cleared.insert(AttemptChartKey(attempt));
+        if (attempt.outcome == AttemptOutcome::Fail) charts.failed.insert(AttemptChartKey(attempt));
+    }
+    return charts;
 }
 
 bool IsValidSongHash(const std::string& value) {
@@ -660,7 +689,8 @@ std::vector<MapEntry> SelectRecommendations(std::vector<MapEntry> entries,
                                             double minClearRate,
                                             bool rankByWeightedGain,
                                             const std::vector<Attempt>& attempts,
-                                            bool beatLeaderModifiers) {
+                                            bool beatLeaderModifiers,
+                                            int replayGracePeriodDays) {
     // AccSaber needs category curves and uses its dedicated selector.
     if (system == RatingSystem::AccSaber) return {};
     minClearRate = std::isfinite(minClearRate) ? std::clamp(minClearRate, 0.0, 0.95) : 0.50;
@@ -673,6 +703,8 @@ std::vector<MapEntry> SelectRecommendations(std::vector<MapEntry> entries,
     ResolveAttemptRatings(resolvedAttempts, entries);
     const ClearabilityModel clearability(profileScores.empty() ? entries : profileScores, resolvedAttempts, system);
     const auto weightedProfile = MakeWeightedProfile(profileScores.empty() ? entries : profileScores);
+    const auto gracePeriod = BuildGracePeriodCharts(profileScores.empty() ? entries : profileScores, attempts,
+                                                   replayGracePeriodDays);
     std::unordered_map<std::string, MapEntry> unique;
     for (auto& entry : entries) {
         if (kind == ListKind::ToImprove && (entry.noFail || !entry.ranked)) continue;
@@ -689,6 +721,7 @@ std::vector<MapEntry> SelectRecommendations(std::vector<MapEntry> entries,
         double bestPriority = 0.0;
         for (const auto& difficulty : entry.difficulties) {
             const auto scoreKey = ScoreKey(entry, difficulty);
+            if (gracePeriod.Hides(scoreKey, kind == ListKind::ToImprove)) continue;
             EvaluateBeatLeaderSpeeds(difficulty, compareModifiers,
              [&](const Difficulty& rated, std::string_view speedName, double legacyScale, const auto& adjustments) {
                 if (filterByStars && (rated.stars < std::max(1.0, targetStars - kTargetWindowStars) ||

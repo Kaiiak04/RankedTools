@@ -11,7 +11,7 @@ RankedTools source is licensed under GPL-3.0-only; see [LICENSE](LICENSE). Third
 | scotland2 | 0.1.7 | [MIT notice](licenses/scotland2-MIT.txt), [source](https://github.com/sc2ad/scotland2) |
 | fmt | 11.0.2 | [MIT notice](licenses/fmt-MIT.txt), [source](https://github.com/fmtlib/fmt/tree/11.0.2) |
 | RapidJSON | Supplied by beatsaber-hook | [Upstream notices](licenses/RapidJSON.txt), [source](https://github.com/Tencent/rapidjson) |
-| BeatLeader PPv4 calculation | C++ adaptation of website commit 606b7f9 | GPLv3; full text in [LICENSE](LICENSE), [upstream source](https://github.com/BeatLeader/beatleader-website/blob/606b7f9d33fec7dcf2427cea1d1151b74a5ec006/src/utils/beatleader/rebalanced-pp.js) |
+| BeatLeader PP calculation | C++ adaptation of the [PPv4.1 website calculation at `12415e9`](https://github.com/BeatLeader/beatleader-website/blob/12415e959374f1813120fd67b9889ee3054e715e/src/utils/beatleader/rebalanced-pp.js). The earlier PPv4 adaptation used [`606b7f9`](https://github.com/BeatLeader/beatleader-website/blob/606b7f9d33fec7dcf2427cea1d1151b74a5ec006/src/utils/beatleader/rebalanced-pp.js). | [Upstream GPLv3 license](https://github.com/BeatLeader/beatleader-website/blob/12415e959374f1813120fd67b9889ee3054e715e/LICENSE.md), [RankedTools formula notes](docs/PPV4.md) |
 | utf8cpp | Supplied by Paper / beatsaber-hook | [Boost Software License notice](licenses/utf8cpp.txt), [source](https://github.com/nemtrif/utfcpp) |
 | curl | 8.23.0, built from source | [curl license](licenses/curl.txt), [source](https://github.com/curl/curl/tree/curl-8_23_0) |
 | Mbed TLS | 3.6.7, built from source | Apache-2.0 OR GPL-2.0-or-later; used under Apache-2.0. [Full notices](licenses/Mbed-TLS.txt), [source](https://github.com/Mbed-TLS/mbedtls/tree/mbedtls-3.6.7) |
@@ -20,7 +20,7 @@ The remaining QPM packages are fetched for building/linking and keep their upstr
 
 The bundled `cacert.pem` contains public Mozilla CA root certificates extracted with curl's mk-ca-bundle tooling. Its provenance, date and source links are retained in that file.
 
-The eight playlist covers are original hand-drawn artwork supplied by the RankedTools project owner. They are included under this project's GPLv3 license. See [assets/ARTWORK.md](assets/ARTWORK.md). BeatLeader/ScoreSaber names identify the services the mod supports; this project does not claim endorsement by them. Clan icons are retrieved at runtime from BeatLeader and are not bundled in the repository.
+The eleven playlist covers are original hand-drawn artwork supplied by the RankedTools project owner. They are included under this project's GPLv3 license. See [assets/ARTWORK.md](assets/ARTWORK.md). BeatLeader/ScoreSaber names identify the services the mod supports; this project does not claim endorsement by them. Clan icons are retrieved at runtime from BeatLeader and are not bundled in the repository.
 
 ## HTTPS build and binary distribution
 

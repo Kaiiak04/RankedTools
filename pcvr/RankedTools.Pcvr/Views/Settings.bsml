@@ -11,6 +11,8 @@
       <increment-setting text="Tracks per playlist" value="track-limit" min="1" max="100" increment="1" integer-only="true" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
       <slider-setting text="Min Clear Rate" value="clear-rate" min="0" max="95" increment="5" integer-only="true" formatter="clear-rate-format" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
       <text text="Min Clear Rate applies to unplayed charts, BeatLeader modifier replays that raise stars, and personalized clan picks. At 0%, clear-rate filtering and chance adjustment are disabled, and legacy clans remove their star cap." font-size="3.2" rich-text="false" word-wrapping="true" />
+      <slider-setting text="Replay Grace Period" value="replay-grace-period" min="0" max="7" increment="1" integer-only="true" formatter="replay-grace-period-format" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
+      <text text="On refresh, hide recently failed charts and recently cleared replays from personal playlists." font-size="3.2" rich-text="false" word-wrapping="true" />
       <toggle-setting text="Separate New and Repeat Tracks" value="separate-new-and-repeat-tracks" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
       <toggle-setting text="Record local attempts" value="record-attempts" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
       <text text="Use your own player IDs when recording attempts. Turn recording off when inspecting someone else's profile." font-size="3.2" rich-text="false" word-wrapping="true" />

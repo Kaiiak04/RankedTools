@@ -32,6 +32,7 @@ static RefreshSettings CaptureRefreshSettings() {
     settings.requiredSyncScoreboards = NormalizeRequiredSyncScoreboards(getModConfig().RequiredSyncScoreboards.GetValue());
     settings.limit = std::clamp(getModConfig().MaxTracksPerPlaylist.GetValue(), 1, 100);
     settings.minClearRate = NormalizeMinClearRatePercent(getModConfig().MinClearRate.GetValue()) / 100.0;
+    settings.replayGracePeriodDays = std::clamp(getModConfig().ReplayGracePeriodDays.GetValue(), 0, kMaxReplayGracePeriodDays);
     settings.separateNewAndRepeatTracks = getModConfig().SeparateNewAndRepeatTracks.GetValue();
     settings.importAttempts = getModConfig().ImportAttemptHistory.GetValue();
     settings.enableBeatLeader = getModConfig().EnableBeatLeader.GetValue();
@@ -122,6 +123,15 @@ static void SettingsDidActivate(HMUI::ViewController* self,
     slider->isInt = true;
     slider->formatter = [](float value) { return StringW(std::to_string(rankedpractice::NormalizeMinClearRatePercent(static_cast<int>(value))) + "%"); };
     slider->set_Value(static_cast<float>(clearRate.GetValue()));
+    auto& replayGrace = getModConfig().ReplayGracePeriodDays;
+    replayGrace.SetValue(std::clamp(replayGrace.GetValue(), 0, rankedpractice::kMaxReplayGracePeriodDays));
+    auto* replayGraceSlider = AddConfigValueSlider(parent, replayGrace, 0, 1.0f, 0.0f, rankedpractice::kMaxReplayGracePeriodDays);
+    replayGraceSlider->isInt = true;
+    replayGraceSlider->formatter = [](float value) {
+        const auto days = static_cast<int>(value);
+        return days == 0 ? StringW("Off") : StringW(std::to_string(days) + (days == 1 ? " day" : " days"));
+    };
+    replayGraceSlider->set_Value(static_cast<float>(replayGrace.GetValue()));
     AddConfigValueToggle(parent, getModConfig().SeparateNewAndRepeatTracks);
     AddConfigValueToggle(parent, getModConfig().RecordLocalAttempts);
     AddConfigValueToggle(parent, getModConfig().ImportAttemptHistory);

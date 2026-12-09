@@ -21,5 +21,6 @@ bool HasAccSaberEvidence(const std::vector<MapEntry>& scores, const std::string&
 AbilityChart BuildAccSaberAbilityChart(const std::vector<MapEntry>& scores, const std::string& category);
 std::vector<MapEntry> SelectAccSaberRecommendations(const std::vector<MapEntry>& catalog,
     const std::vector<MapEntry>& scores, const std::vector<AccSaberCategory>& categories,
-    const std::vector<Attempt>& attempts, const std::string& category, ListKind kind, int limit, double minClearRate);
+    const std::vector<Attempt>& attempts, const std::string& category, ListKind kind, int limit,
+    double minClearRate, int replayGracePeriodDays = 0);
 } // namespace rankedpractice

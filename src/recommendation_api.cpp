@@ -1002,7 +1002,8 @@ bool FetchServiceRecommendations(RatingSystem system, const std::string& id,
                                   StarRange* notPlayedRange, ScoreHistory* cachedHistory,
                                   const HttpGetter& get = HttpGet, bool pace = true,
                                   bool rankByWeightedGain = false,
-                                  bool beatLeaderModifiers = false) {
+                                  bool beatLeaderModifiers = false,
+                                  int replayGracePeriodDays = 0) {
     const bool beatLeader = system == RatingSystem::BeatLeader;
     const bool modifiersEnabled = beatLeader && beatLeaderModifiers;
     if (!IsDigits(id)) {
@@ -1018,15 +1019,16 @@ bool FetchServiceRecommendations(RatingSystem system, const std::string& id,
         // Rank and deduplicate each source by raw gain before merging. Trimming
         // chance-adjusted lists first can discard the best combined candidate.
         if (!FetchServiceRecommendations(system, id, ListKind::NotPlayed, -1, notPlayed, error,
-              minClearRate, notPlayedRange, &history, get, pace, true, beatLeaderModifiers) ||
+              minClearRate, notPlayedRange, &history, get, pace, true, beatLeaderModifiers, replayGracePeriodDays) ||
             !FetchServiceRecommendations(system, id, ListKind::ToImprove, -1, toImprove, error,
-              minClearRate, nullptr, &history, get, pace, true, beatLeaderModifiers)) return false;
+              minClearRate, nullptr, &history, get, pace, true, beatLeaderModifiers, replayGracePeriodDays)) return false;
         result = MergeRecommendations(std::move(notPlayed), std::move(toImprove), limit);
         return true;
     }
     if (kind == ListKind::ToImprove) {
         result = SelectRecommendations(history.scores, kind, limit, 0.0, history.scores, system,
-                                       minClearRate, rankByWeightedGain, history.attempts, beatLeaderModifiers);
+                                       minClearRate, rankByWeightedGain, history.attempts, beatLeaderModifiers,
+                                       replayGracePeriodDays);
         return true;
     }
 
@@ -1066,7 +1068,8 @@ bool FetchServiceRecommendations(RatingSystem system, const std::string& id,
     candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
         [&playedKeys](const MapEntry& entry) { return playedKeys.contains(EntryKey(entry)); }), candidates.end());
     result = SelectRecommendations(std::move(candidates), kind, limit, targetStars,
-                                   history.scores, system, minClearRate, rankByWeightedGain, history.attempts, beatLeaderModifiers);
+                                   history.scores, system, minClearRate, rankByWeightedGain, history.attempts,
+                                   beatLeaderModifiers, replayGracePeriodDays);
     return true;
 }
 
@@ -1147,8 +1150,9 @@ bool FetchSyncPlaylist(const std::vector<SyncAccount>& accounts, int requiredSco
 
 bool FetchAccSaberRecommendations(const std::string& playerId, const std::string& category,
     ListKind kind, int limit, double minClearRate, ScoreHistory& history,
-    std::vector<MapEntry>& entries, std::string& error) {
-    return FetchAccRecommendationsInternal(playerId, category, kind, limit, minClearRate, history, entries, error);
+    std::vector<MapEntry>& entries, std::string& error, int replayGracePeriodDays) {
+    return FetchAccRecommendationsInternal(playerId, category, kind, limit, minClearRate, history,
+                                           entries, error, HttpGet, true, replayGracePeriodDays);
 }
 
 bool SaveClanExplorationCursor(const std::string& id, const std::string& tag, std::size_t cursor, std::string& error) {
@@ -1167,15 +1171,18 @@ bool FetchRecommendations(const std::string& service,
                           double minClearRate,
                           StarRange* beatLeaderNotPlayedRange,
                           ScoreHistory* history,
-                          bool beatLeaderModifiers) {
+                          bool beatLeaderModifiers,
+                          int replayGracePeriodDays) {
     if (Lower(service) == "accsaber") {
         ScoreHistory local;
-        return FetchAccRecommendationsInternal(playerId, "overall", kind, limit, minClearRate, history ? *history : local, entries, error);
+        return FetchAccSaberRecommendations(playerId, "overall", kind, limit, minClearRate,
+                                            history ? *history : local, entries, error, replayGracePeriodDays);
     }
     if (Lower(service) != "scoresaber" && Lower(service) != "beatleader") { error = "Unknown recommendation service."; return false; }
     const auto system = Lower(service) == "scoresaber" ? RatingSystem::ScoreSaber : RatingSystem::BeatLeader;
     return FetchServiceRecommendations(system, playerId, kind, limit, entries, error, minClearRate,
-                                       beatLeaderNotPlayedRange, history, HttpGet, true, false, beatLeaderModifiers);
+                                       beatLeaderNotPlayedRange, history, HttpGet, true, false, beatLeaderModifiers,
+                                       replayGracePeriodDays);
 }
 
 } // namespace rankedpractice
