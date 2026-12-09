@@ -14,6 +14,8 @@ RankedTools is a Beat Saber mod for Quest and Windows PCVR that creates personal
 
 The earlier Quest modifier build was confirmed in game. In-game checks for OneSaber playlist selection on Quest and for both current PCVR packages are pending. [PCVR tester checklist](https://github.com/Kaiiak04/RankedTools/blob/v0.1.31/pcvr/TESTING.md) · [Build validation](https://github.com/Kaiiak04/RankedTools/releases/download/v0.1.31/BUILD-VALIDATION.json) · [SHA-256 checksums](https://github.com/Kaiiak04/RankedTools/releases/download/v0.1.31/SHA256SUMS.txt)
 
+**Replay Grace Period preview** now available for Quest `1.40.8_7379` and Windows x64 `1.40.8`. It temporarily hides recently failed charts from personal playlists and recently cleared charts from replay suggestions. [Preview downloads and notes](https://github.com/Kaiiak04/RankedTools/releases/tag/v0.1.31-grace-preview.1)
+
 ## Getting started
 
 1. **Install for your game version.** On Quest, install the QMOD and PlaylistManager with your mod manager. On Windows, install the required mods, close Beat Saber, and extract the matching ZIP into the folder containing `Beat Saber.exe`. Use a compatible playlist browser to open the generated playlists and download missing songs. [PCVR install and playlist browser compatibility](https://github.com/Kaiiak04/RankedTools/blob/v0.1.31/pcvr/README.md#install)
