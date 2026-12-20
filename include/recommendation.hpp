@@ -122,6 +122,7 @@ struct MapEntry {
 enum class ListKind { NotPlayed, ToImprove, Combined, Sync };
 enum class RatingSystem { ScoreSaber, BeatLeader, AccSaber };
 bool IsRecommendationCharacteristic(const std::string& characteristic, RatingSystem system);
+bool HasRankedProfileEvidence(const std::vector<MapEntry>& scores, RatingSystem system);
 // The settings UI uses whole percentages; recommendation code uses fractions.
 int NormalizeMinClearRatePercent(int percent);
 inline constexpr int kDefaultReplayGracePeriodDays = 1;

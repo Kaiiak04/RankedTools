@@ -52,7 +52,7 @@ double AccSaberPositionWeight(size_t position, const AccSaberCurve& curve) {
 }
 
 bool HasAccSaberEvidence(const std::vector<MapEntry>& scores, const std::string& category) {
-    return AccuracyCurve(AccCategoryScores(scores, category, true), RatingSystem::AccSaber, true).HasObservations();
+    return HasRankedProfileEvidence(AccCategoryScores(scores, category, true), RatingSystem::AccSaber);
 }
 
 AbilityChart BuildAccSaberAbilityChart(const std::vector<MapEntry>& scores, const std::string& category) {

@@ -224,13 +224,13 @@ void UpdateView() {
         if (!showAbility) detailsText->set_text(StringW(RenderDetails(selected, minClearRate, hasLists)));
         else {
             std::ostringstream description;
-            description << AbilityName(selectedService) << " ability estimate\n";
+            description << AbilityName(selectedService) << " points history\n";
             if (!enabled) description << "Enable this leaderboard's playlists in settings, then refresh.";
             else if (!ability.ready) description << "Loading profile scores...";
             else if (!ability.error.empty()) description << ability.error;
             else if (!hasChart) description << "No eligible ranked "
                 << (selectedService == 0 ? "Standard or OneSaber" : "Standard")
-                << " scores to fit yet. No Fail runs and scores below 55% are excluded.";
+                << " scores to plot yet. No Fail runs and scores below 55% are excluded.";
             else description << ability.chart->scores.size() << " eligible best scores. Played range: "
                              << std::fixed << std::setprecision(2) << ability.chart->minObservedStars
                              << " to " << ability.chart->maxObservedStars << (selectedService >= 2 ? " complexity." : " stars.");
@@ -343,7 +343,7 @@ void BuildRecommendationView(HMUI::ViewController* controller) {
     auto* modes = BSML::Lite::CreateHorizontalLayoutGroup(parent);
     PrepareNavigationRow(modes);
     CreateNavigationButton(modes->get_transform(), "Song details", [] { showAbility = false; UpdateView(); });
-    CreateNavigationButton(modes->get_transform(), "Ability chart", [] { showAbility = true; UpdateView(); });
+    CreateNavigationButton(modes->get_transform(), "Points chart", [] { showAbility = true; UpdateView(); });
     auto* playlists = BSML::Lite::CreateHorizontalLayoutGroup(parent);
     playlistNavigation = playlists->get_gameObject();
     PrepareNavigationRow(playlists);
@@ -379,9 +379,9 @@ void BuildRecommendationView(HMUI::ViewController* controller) {
     chartLayout->set_preferredHeight(60.0f);
     chartLayout->set_flexibleHeight(0.0f);
     chartNotes = BSML::Lite::CreateText(parent,
-        "Dots: best scores (older scores are dimmer). Cyan: 30-day sigmoid accuracy fit. "
-        "Dashed / shaded: outside your played range. AccSaber uses a separate complexity fit for each category.\n"
-        "This predicts accuracy on a scored run, not your chance of clearing. Map style and sparse history can affect reliability.",
+        "Gray dots show raw PP or AP from your best scores. Older scores are dimmer. "
+        "The cyan trend gives more weight to nearby ratings and recent scores. Gold marks its high point. "
+        "Shading marks the area outside your played range.",
         TMPro::FontStyles::Normal, 2.6f);
     PrepareText(chartNotes.ptr());
     auto* help = BSML::Lite::CreateText(parent,

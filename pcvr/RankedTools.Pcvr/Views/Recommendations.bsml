@@ -6,7 +6,7 @@
     <button text="Back" on-click="back" pref-width="18" pref-height="7" horizontal-fit="Unconstrained" vertical-fit="Unconstrained" font-size="3" min-width="18" min-height="7" flexible-width="0" flexible-height="0" />
     <button text="Refresh" on-click="refresh" pref-width="22" pref-height="7" horizontal-fit="Unconstrained" vertical-fit="Unconstrained" font-size="3" interactable="~can-refresh" min-width="22" min-height="7" flexible-width="0" flexible-height="0" />
     <button text="Song details" on-click="details-view" pref-width="28" pref-height="7" horizontal-fit="Unconstrained" vertical-fit="Unconstrained" font-size="3" min-width="28" min-height="7" flexible-width="0" flexible-height="0" />
-    <button text="Ability chart" on-click="ability-view" pref-width="28" pref-height="7" horizontal-fit="Unconstrained" vertical-fit="Unconstrained" font-size="3" min-width="28" min-height="7" flexible-width="0" flexible-height="0" />
+    <button text="Points chart" on-click="ability-view" pref-width="28" pref-height="7" horizontal-fit="Unconstrained" vertical-fit="Unconstrained" font-size="3" min-width="28" min-height="7" flexible-width="0" flexible-height="0" />
   </horizontal>
   <horizontal pref-width="106" pref-height="7" flexible-height="0" spacing="1" child-control-height="true" child-control-width="true" child-expand-height="false" child-expand-width="false" child-align="MiddleCenter" horizontal-fit="Unconstrained" vertical-fit="Unconstrained" active="~show-details">
     <button text="Previous playlist" on-click="previous-list" pref-width="42" pref-height="7" horizontal-fit="Unconstrained" vertical-fit="Unconstrained" font-size="3" min-width="42" min-height="7" flexible-width="0" flexible-height="0" />

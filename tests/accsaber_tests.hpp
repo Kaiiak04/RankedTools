@@ -54,8 +54,7 @@ void AccSaberContract() {
     auto chart = BuildAccSaberAbilityChart(history.scores, "standard_acc");
     CHECK(chart.complexityAxis && chart.scores.size() == 1 && chart.minObservedStars == 0);
     CHECK(RenderAbilityChart(chart).pixels.size() == 1024 * 576 * 4);
-    // Every category uses the shared 30-day sigmoid, while its complexity
-    // observations remain independent from the other category fits.
+    // Every category keeps its own complexity and posted AP observations.
     const double now = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
     std::vector<MapEntry> categoryTraining;
     int scoreId = 12000;
@@ -66,23 +65,26 @@ void AccSaberContract() {
             entry.stars = entry.difficulties[0].stars = i * 4.; entry.modifiedStars = 0;
             entry.difficulties[0].complexity = entry.stars;
             entry.accuracy = (entry.categoryCode == "true_acc" ? .995 : entry.categoryCode == "standard_acc" ? .985 : .975) - .015 * i;
-            entry.pp = 100; entry.timepost = now - i * 30 * 86400.;
+            entry.pp = (entry.categoryCode == "true_acc" ? 100 : entry.categoryCode == "standard_acc" ? 200 : 300) + 10 * i;
+            entry.timepost = now - i * 30 * 86400.;
             categoryTraining.push_back(entry);
         }
     }
     for (const auto& code : {"true_acc", "standard_acc", "tech_acc"}) {
         const auto categoryChart = BuildAccSaberAbilityChart(categoryTraining, code);
-        const AccuracyCurve expected(AccCategoryScores(categoryTraining, code, true), RatingSystem::AccSaber, true);
+        const auto expected = AccCategoryScores(categoryTraining, code, true);
         CHECK(categoryChart.complexityAxis && categoryChart.scores.size() == 3 && categoryChart.minObservedStars == 0);
         CHECK(std::abs(categoryChart.scores[1].weight / categoryChart.scores[0].weight - std::exp(-1.0)) < 1e-12);
-        for (const auto& point : categoryChart.curve) CHECK(std::abs(point.accuracy - expected.Predict(point.stars)) < 1e-12);
+        for (size_t i = 0; i < expected.size(); ++i) CHECK(categoryChart.scores[i].points == expected[i].pp);
+        CHECK(categoryChart.curve.front().stars == 0.0 && categoryChart.curve.back().stars == 8.0);
+        for (const auto& point : categoryChart.curve) CHECK(point.points >= expected.front().pp && point.points <= expected.back().pp);
     }
     const auto isolatedBefore = BuildAccSaberAbilityChart(categoryTraining, "true_acc");
-    for (auto& entry : categoryTraining) if (entry.categoryCode != "true_acc") entry.accuracy = .60;
+    for (auto& entry : categoryTraining) if (entry.categoryCode != "true_acc") entry.pp += 1000;
     const auto isolatedAfter = BuildAccSaberAbilityChart(categoryTraining, "true_acc");
     CHECK(isolatedBefore.curve.size() == isolatedAfter.curve.size());
     for (size_t i = 0; i < isolatedBefore.curve.size(); ++i)
-        CHECK(std::abs(isolatedBefore.curve[i].accuracy - isolatedAfter.curve[i].accuracy) < 1e-12);
+        CHECK(std::abs(isolatedBefore.curve[i].points - isolatedAfter.curve[i].points) < 1e-12);
     auto speed = history.scores; speed[0].modifiers = "FS";
     CHECK(!HasAccSaberEvidence(speed, "true_acc")); // The other true-acc score is NF.
     CHECK(FetchAccRecommendationsInternal("789", "true_acc", ListKind::NotPlayed, 1, 0, history, result, error, AccFixtureGet, false));

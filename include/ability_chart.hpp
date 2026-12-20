@@ -6,18 +6,17 @@
 namespace rankedpractice {
 
 struct AbilityPoint {
-    double stars{}, accuracy{}, weight{};
+    double stars{}, points{}, weight{};
 };
 
 struct AbilityChart {
     std::vector<AbilityPoint> scores;
     std::vector<AbilityPoint> curve;
-    double minObservedStars{}, maxObservedStars{}, maxStars{4.0}, minAccuracy{0.5};
+    double minObservedStars{}, maxObservedStars{}, maxStars{4.0};
     bool complexityAxis{false};
 };
 
-// Exports the shared recommendation model, including training filters and extrapolation.
-// Empty histories produce no curve: the default 85% fallback is not a personal fit.
+// Shows posted raw PP or AP with a recency-weighted trend over the observed range.
 AbilityChart BuildAbilityChart(const std::vector<MapEntry>& scores, bool complexityAxis = false,
                               RatingSystem system = RatingSystem::BeatLeader);
 

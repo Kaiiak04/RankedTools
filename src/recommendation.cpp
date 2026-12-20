@@ -68,11 +68,12 @@ bool IsValidSongHash(const std::string& value) {
 constexpr double kMinimumTrainingAccuracy = 0.55;
 constexpr double kWeightDecay = 0.965;
 
-struct AccuracyObservation {
+struct ProfileObservation {
     double stars;
     double accuracy;
     double weight;
-    double logWeight{};
+    double logWeight;
+    double points;
 };
 
 double ObservationWeight(const MapEntry& entry, double now) {
@@ -81,48 +82,53 @@ double ObservationWeight(const MapEntry& entry, double now) {
     return std::exp(-ageDays / 365.0);
 }
 
+std::vector<ProfileObservation> CollectProfileObservations(const std::vector<MapEntry>& scores,
+        RatingSystem system, bool allowZero = false, double now = 0.0) {
+    if (now <= 0.0) now = std::chrono::duration<double>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    const bool zeroComplexity = allowZero || system == RatingSystem::AccSaber;
+    std::unordered_map<std::string, const MapEntry*> uniqueScores;
+    for (const auto& entry : scores) {
+        if (entry.noFail || !entry.ranked) continue;
+        const auto chart = std::find_if(entry.difficulties.begin(), entry.difficulties.end(),
+            [system](const Difficulty& difficulty) { return IsRecommendationCharacteristic(difficulty.characteristic, system); });
+        if (entry.hash.empty() || chart == entry.difficulties.end()) continue;
+        const auto key = ScoreKey(entry, *chart);
+        auto found = uniqueScores.find(key);
+        if (found == uniqueScores.end() || entry.pp > found->second->pp) uniqueScores[key] = &entry;
+    }
+    std::vector<ProfileObservation> observations;
+    observations.reserve(uniqueScores.size());
+    for (const auto& [_, score] : uniqueScores) {
+        const auto& entry = *score;
+        const double profileStars = entry.modifiedStars > 0.0 ? entry.modifiedStars : entry.stars;
+        if (!std::isfinite(profileStars) || !std::isfinite(entry.accuracy) || !std::isfinite(entry.pp) ||
+            (zeroComplexity ? profileStars < 0.0 : profileStars <= 0.0) || entry.accuracy < kMinimumTrainingAccuracy ||
+            entry.accuracy > 1.0 || entry.pp <= 0.0) continue;
+        // The accuracy model and points chart use the same age decay.
+        const double logWeight = !std::isfinite(entry.timepost) || entry.timepost <= 0.0
+            ? std::log(0.65)
+            : -std::max(0.0, (now - entry.timepost) / 86400.0) / 30.0;
+        const double weight = std::exp(logWeight);
+        if (!std::isfinite(weight)) continue;
+        observations.push_back({profileStars, entry.accuracy, weight, logWeight, entry.pp});
+    }
+    std::sort(observations.begin(), observations.end(), [](const auto& a, const auto& b) {
+        if (a.stars != b.stars) return a.stars < b.stars;
+        if (a.accuracy != b.accuracy) return a.accuracy < b.accuracy;
+        if (a.weight != b.weight) return a.weight < b.weight;
+        return a.points < b.points;
+    });
+    return observations;
+}
+
 class AccuracyCurve {
 public:
     explicit AccuracyCurve(const std::vector<MapEntry>& scores,
                            RatingSystem system = RatingSystem::BeatLeader,
-                           bool allowZero = false, double now = 0.0) {
-        if (now <= 0.0) now = std::chrono::duration<double>(
-            std::chrono::system_clock::now().time_since_epoch()).count();
-        const bool zeroComplexity = allowZero || system == RatingSystem::AccSaber;
-        std::unordered_map<std::string, const MapEntry*> uniqueScores;
-        for (const auto& entry : scores) {
-            if (entry.noFail || !entry.ranked) continue;
-            const auto chart = std::find_if(entry.difficulties.begin(), entry.difficulties.end(),
-                [system](const Difficulty& difficulty) { return IsRecommendationCharacteristic(difficulty.characteristic, system); });
-            if (entry.hash.empty() || chart == entry.difficulties.end()) continue;
-            const auto key = ScoreKey(entry, *chart);
-            auto found = uniqueScores.find(key);
-            if (found == uniqueScores.end() || entry.pp > found->second->pp) uniqueScores[key] = &entry;
-        }
-        for (const auto& [_, score] : uniqueScores) {
-            const auto& entry = *score;
-            const double profileStars = entry.modifiedStars > 0.0 ? entry.modifiedStars : entry.stars;
-            if (!std::isfinite(profileStars) || !std::isfinite(entry.accuracy) || !std::isfinite(entry.pp) ||
-                (zeroComplexity ? profileStars < 0.0 : profileStars <= 0.0) || entry.accuracy < kMinimumTrainingAccuracy ||
-                entry.accuracy > 1.0 || entry.pp <= 0.0) continue;
-            // Accuracy decay is separate from the clearability model's weights.
-            const double logWeight = !std::isfinite(entry.timepost) || entry.timepost <= 0.0
-                ? std::log(0.65)
-                : -std::max(0.0, (now - entry.timepost) / 86400.0) / 30.0;
-            const double weight = std::exp(logWeight);
-            if (!std::isfinite(weight)) continue;
-            observations_.push_back({profileStars, entry.accuracy, weight, logWeight});
-            minStars_ = std::min(minStars_, profileStars);
-            maxStars_ = std::max(maxStars_, profileStars);
-        }
-        if (observations_.empty()) return;
-
-        std::sort(observations_.begin(), observations_.end(), [](const auto& a, const auto& b) {
-            if (a.stars != b.stars) return a.stars < b.stars;
-            if (a.accuracy != b.accuracy) return a.accuracy < b.accuracy;
-            return a.weight < b.weight;
-        });
-        FitSigmoid();
+                           bool allowZero = false, double now = 0.0)
+        : observations_(CollectProfileObservations(scores, system, allowZero, now)) {
+        if (!observations_.empty()) FitSigmoid();
     }
 
     double Predict(double stars) const {
@@ -133,8 +139,8 @@ public:
     }
 
     bool HasObservations() const { return !observations_.empty(); }
-    double MinStars() const { return minStars_; }
-    double MaxStars() const { return maxStars_; }
+    double MinStars() const { return observations_.empty() ? std::numeric_limits<double>::max() : observations_.front().stars; }
+    double MaxStars() const { return observations_.empty() ? 0.0 : observations_.back().stars; }
     const auto& Observations() const { return observations_; }
     double LocalSupport(double stars) const {
         double support = 0.0;
@@ -179,10 +185,8 @@ private:
             (variance / (starScale_ * starScale_) + 0.05));
     }
 
-    std::vector<AccuracyObservation> observations_;
+    std::vector<ProfileObservation> observations_;
     double meanStars_{}, starScale_{1.0}, intercept_{}, slope_{};
-    double minStars_{std::numeric_limits<double>::max()};
-    double maxStars_{0.0};
 };
 
 struct ClearObservation {
@@ -494,31 +498,44 @@ bool IsRecommendationCharacteristic(const std::string& characteristic, RatingSys
     return mode == "standard" || (system == RatingSystem::BeatLeader && mode == "onesaber");
 }
 
+bool HasRankedProfileEvidence(const std::vector<MapEntry>& scores, RatingSystem system) {
+    return !CollectProfileObservations(scores, system).empty();
+}
+
 AbilityChart BuildAbilityChart(const std::vector<MapEntry>& scores, bool complexityAxis, RatingSystem system) {
-    const AccuracyCurve fit(scores, system, complexityAxis);
+    const auto observations = CollectProfileObservations(scores, system, complexityAxis);
     AbilityChart chart;
     chart.complexityAxis = complexityAxis;
-    if (!fit.HasObservations()) return chart;
-    chart.minObservedStars = fit.MinStars();
-    chart.maxObservedStars = fit.MaxStars();
-    chart.maxStars = std::max(4.0, std::ceil(fit.MaxStars() + 2.0));
-    for (const auto& point : fit.Observations()) {
-        chart.scores.push_back({point.stars, point.accuracy, point.weight});
+    if (observations.empty()) return chart;
+    chart.minObservedStars = observations.front().stars;
+    chart.maxObservedStars = observations.back().stars;
+    chart.maxStars = std::max(4.0, std::ceil(chart.maxObservedStars + 2.0));
+    chart.scores.reserve(observations.size());
+    for (const auto& point : observations) chart.scores.push_back({point.stars, point.points, point.weight});
+
+    // A Gaussian local average follows the points history without imposing a peak.
+    // Rescale each sample's log weights so even a very old history stays usable.
+    constexpr double bandwidth = 0.75;
+    constexpr int intervals = 256;
+    if (chart.minObservedStars == chart.maxObservedStars) return chart;
+    chart.curve.reserve(intervals + 1);
+    std::vector<double> logWeights(observations.size());
+    for (int i = 0; i <= intervals; ++i) {
+        const double stars = std::lerp(chart.minObservedStars, chart.maxObservedStars, static_cast<double>(i) / intervals);
+        for (size_t j = 0; j < observations.size(); ++j) {
+            const double distance = (observations[j].stars - stars) / bandwidth;
+            logWeights[j] = observations[j].logWeight - 0.5 * distance * distance;
+        }
+        const double maxLogWeight = *std::max_element(logWeights.begin(), logWeights.end());
+        double weightedMean = 0.0, totalWeight = 0.0;
+        for (size_t j = 0; j < observations.size(); ++j) {
+            const double weight = std::exp(logWeights[j] - maxLogWeight);
+            if (weight == 0.0) continue;
+            totalWeight += weight;
+            weightedMean = std::lerp(weightedMean, observations[j].points, weight / totalWeight);
+        }
+        chart.curve.push_back({stars, weightedMean, 0.0});
     }
-    std::vector<double> positions{0.0, chart.maxStars};
-    // Include observed ratings alongside the smooth curve samples.
-    for (const auto& point : fit.Observations()) positions.push_back(point.stars);
-    for (int i = 1; i < 256; ++i) positions.push_back(chart.maxStars * i / 256.0);
-    std::sort(positions.begin(), positions.end());
-    positions.erase(std::unique(positions.begin(), positions.end()), positions.end());
-    double minimum = 1.0;
-    for (double stars : positions) {
-        const double accuracy = fit.Predict(stars);
-        chart.curve.push_back({stars, accuracy, 0.0});
-        minimum = std::min(minimum, accuracy);
-    }
-    for (const auto& point : chart.scores) minimum = std::min(minimum, point.accuracy);
-    chart.minAccuracy = std::max(0.5, std::floor((minimum - 0.025) * 20.0) / 20.0);
     return chart;
 }
 

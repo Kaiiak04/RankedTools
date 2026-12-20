@@ -166,7 +166,7 @@ bool FetchClanToConquerInternal(const std::string& playerId, bool allClans,
     ScoreHistory localHistory;
     auto& history = cachedHistory ? *cachedHistory : localHistory;
     if (!LoadScoreHistory(playerId, RatingSystem::BeatLeader, history, error, request, false)) return false;
-    if (BuildAbilityChart(history.scores).scores.empty()) {
+    if (!HasRankedProfileEvidence(history.scores, RatingSystem::BeatLeader)) {
         error = "Clan recommendations need an eligible ranked Standard or OneSaber score (at least 55% accuracy, without No Fail)."; return false;
     }
     if (legacy) return FetchLegacyClanPlaylists(clans,primaryId,limit,minClearRate,history,playlists,request,getIcon,beatLeaderModifiers);

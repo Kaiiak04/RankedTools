@@ -213,14 +213,11 @@ void SigmoidAccuracy() {
     CHECK(AccuracyCurve({}).Predict(7) == .85);
 
     for (const auto system : {RatingSystem::BeatLeader, RatingSystem::ScoreSaber, RatingSystem::AccSaber}) {
-        const auto chart = BuildAbilityChart(history, system == RatingSystem::AccSaber, system);
-        const AccuracyCurve expected(history, system);
-        for (const auto& p : chart.curve) CHECK(std::abs(p.accuracy - expected.Predict(p.stars)) < 1e-12);
         const AccuracyCurve dated(history, system, false, now);
         CHECK(std::abs(dated.Observations()[1].weight - std::exp(-1.0)) < 1e-12);
         for (double stars : {0., 3., 6., 9., 12.}) CHECK(std::abs(dated.Predict(stars) - current.Predict(stars)) < 1e-12);
     }
-    std::cout << "PASS: all three providers match frozen sigmoid research outputs, 30-day decay, bounds, sparse fits, long inactivity and charts\n";
+    std::cout << "PASS: all three providers match frozen sigmoid research outputs, 30-day decay, bounds, sparse fits and long inactivity\n";
 }
 
 void BeatLeaderV4Contract() {
@@ -1223,12 +1220,13 @@ void ClanIcons() {
 void AbilityChartContract() {
     CHECK(BuildAbilityChart({}).curve.empty());
     CHECK(BuildAbilityChart({}).scores.empty());
-    auto low = Score(9001); low.stars = 2; low.accuracy = .60;
-    auto middle = Score(9002); middle.stars = 6; middle.accuracy = .95;
-    auto high = Score(9003); high.stars = 9; high.modifiedStars = 10.5; high.accuracy = .80;
+    auto low = Score(9001, 120); low.stars = 2; low.accuracy = .60;
+    auto middle = Score(9002, 420); middle.stars = 6; middle.accuracy = .95;
+    auto high = Score(9003, 280); high.stars = 9; high.modifiedStars = 10.5; high.accuracy = .80;
+    low.timepost = middle.timepost = high.timepost = 0;
     auto nf = Score(9004); nf.noFail = true;
     auto invalid = Score(9005); invalid.accuracy = .54;
-    auto nonStandard = Score(9006, 100, "OneSaber");
+    auto nonStandard = Score(9006, 100, "OneSaber"); nonStandard.stars = 10;
     auto duplicate = middle; duplicate.pp = 50; duplicate.accuracy = .70;
     auto unranked = Score(9007); unranked.ranked = false;
     const std::vector<MapEntry> history{low, middle, high, nf, invalid, nonStandard, duplicate, unranked};
@@ -1238,29 +1236,53 @@ void AbilityChartContract() {
     CHECK(BuildAbilityChart(history, false, RatingSystem::ScoreSaber).scores.size() == 3);
     CHECK(chart.minObservedStars == 2 && chart.maxObservedStars == 10.5);
     CHECK(chart.maxStars >= chart.maxObservedStars + 2);
-    CHECK(chart.curve.front().stars == 0 && chart.curve.back().stars == chart.maxStars);
-    bool knotSeen = false;
+    CHECK(chart.scores.front().points == 120 && chart.scores.back().points == 280);
+    CHECK(std::any_of(chart.scores.begin(), chart.scores.end(), [](const auto& p) { return p.points == 420; }));
+    CHECK(HasRankedProfileEvidence(history, RatingSystem::BeatLeader));
+    CHECK(!HasRankedProfileEvidence({nf, invalid, unranked}, RatingSystem::BeatLeader));
+    CHECK(chart.curve.front().stars == chart.minObservedStars && chart.curve.back().stars == chart.maxObservedStars);
+    const auto peak = std::max_element(chart.curve.begin(), chart.curve.end(),
+        [](const auto& a, const auto& b) { return a.points < b.points; });
+    CHECK(std::abs(peak->stars - 6) < .75);
     for (size_t i = 0; i < chart.curve.size(); ++i) {
         const auto& p = chart.curve[i];
-        CHECK(std::abs(p.accuracy - production.Predict(p.stars)) < 1e-12);
-        CHECK(p.accuracy >= chart.minAccuracy && p.accuracy <= 1);
-        if (i) CHECK(p.stars > chart.curve[i - 1].stars && p.accuracy <= chart.curve[i - 1].accuracy + 1e-12);
-        knotSeen = knotSeen || p.stars == 10.5;
+        double sum = 0.0, weights = 0.0;
+        for (const auto& score : production.Observations()) {
+            const double distance = (p.stars - score.stars) / .75;
+            const double weight = score.weight * std::exp(-.5 * distance * distance);
+            sum += score.points * weight;
+            weights += weight;
+        }
+        CHECK(std::abs(p.points - sum / weights) < 1e-10);
+        CHECK(p.points >= 100 && p.points <= 420);
+        if (i) CHECK(p.stars > chart.curve[i - 1].stars);
     }
-    CHECK(knotSeen);
-    CHECK(chart.curve.front().accuracy > .60); // The global fit can smooth a low-star outlier.
     const auto bitmap = RenderAbilityChart(chart);
     CHECK(bitmap.pixels.size() == bitmap.width * bitmap.height * 4);
-    bool cyan = false;
+    bool cyan = false, gold = false;
     for (size_t i = 0; i < bitmap.pixels.size(); i += 4) {
         if (bitmap.pixels[i] == 0 && bitmap.pixels[i + 1] == 211 && bitmap.pixels[i + 2] == 255) cyan = true;
+        if (bitmap.pixels[i] == 255 && bitmap.pixels[i + 1] == 196 && bitmap.pixels[i + 2] == 90) gold = true;
     }
-    CHECK(cyan);
+    CHECK(cyan && gold);
     const auto single = BuildAbilityChart({high});
     CHECK(single.scores.size() == 1 && single.minObservedStars == single.maxObservedStars);
-    CHECK(std::all_of(single.curve.begin(), single.curve.end(), [](auto p) { return std::isfinite(p.accuracy); }));
+    CHECK(single.curve.empty());
     CHECK(RenderAbilityChart(single).pixels.size() == bitmap.pixels.size());
-    std::cout << "PASS: ability chart shares training eligibility, exact predictions, monotonicity and sparse-history behavior\n";
+    // Very old scores still define the points trend even when their dots are dim.
+    low.timepost = high.timepost = 1;
+    const auto inactive = BuildAbilityChart({low, high});
+    CHECK(inactive.scores.front().weight < 1e-100 && inactive.scores.back().weight < 1e-100);
+    CHECK(std::abs(inactive.curve.front().points - low.pp) < 1e-6);
+    CHECK(std::abs(inactive.curve.back().points - high.pp) < 1e-6);
+    const double now = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+    low.stars = 5; low.timepost = now - 30 * 86400;
+    high.modifiedStars = 7; high.timepost = now;
+    const auto recent = BuildAbilityChart({low, high});
+    const auto& center = recent.curve[recent.curve.size() / 2];
+    CHECK(center.stars == 6);
+    CHECK(std::abs(center.points - (low.pp * std::exp(-1.0) + high.pp) / (1.0 + std::exp(-1.0))) < 1e-10);
+    std::cout << "PASS: points chart uses posted points, provider eligibility, local recency weighting, observed ranges and sparse-history behavior\n";
 }
 
 void ExportAbilityPreview() {

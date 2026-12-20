@@ -31,7 +31,7 @@ internal sealed class RecommendationsHost : ObservableHost, IDisposable
     [UIValue("show-ability")] public bool ShowAbility => showAbility;
     [UIValue("has-chart")] public bool HasChart => showAbility && texture!=null;
     [UIValue("details")] public string Details => showAbility?AbilityDetails():SongDetails();
-    [UIValue("chart-notes")] public string ChartNotes => "Gray: eligible best scores (older scores are dimmer). Cyan: 30-day sigmoid accuracy fit. Shaded / dashed: outside the observed rating range.\nEstimates accuracy on a scored run, not clear probability or map-style-specific ability. No Fail and sub-55% scores are excluded.";
+    [UIValue("chart-notes")] public string ChartNotes => "Gray dots show raw PP or AP from your best scores. Older scores are dimmer. The cyan trend gives more weight to nearby ratings and recent scores. Gold marks its high point. Shading marks the area outside your played range.";
     public void Open() { Changed(); if(!session.Busy)Refresh(); }
     [UIAction("back")] private void Back() => Close?.Invoke();
     [UIAction("refresh")] private async void Refresh() { try { await session.Refresh(); } catch(Exception e) { if(!disposed)session.Report(e.Message); } }
@@ -67,17 +67,18 @@ internal sealed class RecommendationsHost : ObservableHost, IDisposable
     }
     private string AbilityDetails()
     {
-        if(chartError.Length>0)return "Could not display ability chart: "+chartError;
+        if(chartError.Length>0)return "Could not display points chart: "+chartError;
         var service=serviceIndex<2?PluginConfig.Scoreboards[serviceIndex]:"AccSaber - "+PluginConfig.AccSaberCategoryLabels[serviceIndex-1];
+        var heading=service+" points history\n";
         var enabled=AbilityEnabled(serviceIndex);
-        if(!enabled)return service+" ability estimate\nEnable this leaderboard's playlists, then refresh.";
+        if(!enabled)return heading+"Enable this leaderboard's playlists, then refresh.";
         var views=session.Snapshot["abilities"] as JArray;
         var a=views!=null && serviceIndex<views.Count?views[serviceIndex]:null;
-        if(a?.Value<bool?>("ready")!=true)return service+" ability estimate\nRefresh recommendations to load profile scores.";
-        if(!string.IsNullOrEmpty(a.Value<string>("error")))return service+" ability estimate\n"+a.Value<string>("error");
-        if((a.Value<int?>("scoreCount")??0)==0)return service+" ability estimate\nNo eligible ranked "+
-            (serviceIndex==0?"Standard or OneSaber":"Standard")+" scores to fit yet. No Fail and sub-55% scores are excluded.";
-        return service+" ability estimate\n"+a.Value<int>("scoreCount")+" eligible best scores. Played range: "+F(a.Value<double>("minStars"),2)+" to "+F(a.Value<double>("maxStars"),2)+(serviceIndex>=2?" complexity.":" stars.");
+        if(a?.Value<bool?>("ready")!=true)return heading+"Refresh recommendations to load profile scores.";
+        if(!string.IsNullOrEmpty(a.Value<string>("error")))return heading+a.Value<string>("error");
+        if((a.Value<int?>("scoreCount")??0)==0)return heading+"No eligible ranked "+
+            (serviceIndex==0?"Standard or OneSaber":"Standard")+" scores to plot yet. No Fail and sub-55% scores are excluded.";
+        return heading+a.Value<int>("scoreCount")+" eligible best scores. Played range: "+F(a.Value<double>("minStars"),2)+" to "+F(a.Value<double>("maxStars"),2)+(serviceIndex>=2?" complexity.":" stars.");
     }
     private static string F(double value,int decimals=1) => value.ToString("F"+decimals,CultureInfo.InvariantCulture);
     private string SongDetails()
@@ -163,7 +164,7 @@ internal sealed class RecommendationsHost : ObservableHost, IDisposable
             image.texture=texture;
             image.raycastTarget=false;
         }
-        catch(Exception e) { ReleaseChart(); chartError=e.Message; session.Warn("Could not display ability chart: "+e.Message); }
+        catch(Exception e) { ReleaseChart(); chartError=e.Message; session.Warn("Could not display points chart: "+e.Message); }
     }
     private void ReleaseChart()
     {

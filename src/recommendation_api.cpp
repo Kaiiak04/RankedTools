@@ -3,7 +3,6 @@
 #include "playlist_image.hpp"
 #include "account.hpp"
 #include "clan_recommendation.hpp"
-#include "ability_chart.hpp"
 #include "leaderboards.hpp"
 
 #include "libcurl/shared/curl.h"
