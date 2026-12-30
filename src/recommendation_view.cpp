@@ -38,6 +38,7 @@ struct PreviewList {
     std::string title, note, error;
     bool clan{false};
     bool legacy{false};
+    bool scoreSaberNative{false};
 };
 
 std::mutex previewMutex;
@@ -119,7 +120,8 @@ std::string RenderDetails(const PreviewList& list, double minClearRate, bool has
     output << (!list.title.empty() ? list.title : listNames[selectedList]) << "\n";
     if (!list.note.empty()) output << list.note << "\n";
     if (!list.error.empty()) { output << "Previous playlist preserved. " << list.error; return output.str(); }
-    if (selectedList != 6 && (list.clan || layoutKind != 1)) output << "Min Clear Rate: " << std::fixed << std::setprecision(0)
+    if (list.scoreSaberNative) output << "Source: ScoreSaber Native\n";
+    if (!list.scoreSaberNative && selectedList != 6 && (list.clan || layoutKind != 1)) output << "Min Clear Rate: " << std::fixed << std::setprecision(0)
                                     << minClearRate * 100.0 << "%\n";
     if (!list.clan && layoutKind == 2) output << "Sorted by weighted " << unit << " gain\n";
     if (!list.ready) {
@@ -127,7 +129,8 @@ std::string RenderDetails(const PreviewList& list, double minClearRate, bool has
         return output.str();
     }
     if (list.entries.empty()) {
-        output << "No eligible songs found for this playlist.";
+        output << (list.scoreSaberNative ? "No available ScoreSaber suggestions for this playlist."
+                                        : "No eligible songs found for this playlist.");
         return output.str();
     }
     selectedSong = std::min(selectedSong, list.entries.size() - 1);
@@ -151,6 +154,11 @@ std::string RenderDetails(const PreviewList& list, double minClearRate, bool has
     output << "Predicted accuracy: " << std::setprecision(1)
            << entry.predictedAccuracy * 100.0 << "%\n"
            << "Predicted score: " << std::setprecision(1) << entry.predictedPp << " " << unit << "\n";
+    if (list.scoreSaberNative) {
+        if (entry.isImprovement) output << "Current score: " << entry.currentPp << " PP\n";
+        output << "Estimated profile PP gain: +" << std::setprecision(2) << entry.weightedPpGain;
+        return output.str();
+    }
     if (acc) output << "Category: " << AccSaberCategoryName(entry.categoryCode) << "\n";
     if (list.legacy) {
         output << (entry.isImprovement ? "Improve an existing score" : "New contribution") << "\n"
@@ -380,7 +388,7 @@ void BuildRecommendationView(HMUI::ViewController* controller) {
     chartLayout->set_flexibleHeight(0.0f);
     chartNotes = BSML::Lite::CreateText(parent,
         "Gray dots show raw PP or AP from your best scores. Older scores are dimmer. "
-        "The cyan trend gives more weight to nearby ratings and recent scores. Gold marks its high point. "
+        "The cyan trend informs personal recommendations. Gold marks its high point. "
         "Shading marks the area outside your played range.",
         TMPro::FontStyles::Normal, 2.6f);
     PrepareText(chartNotes.ptr());
@@ -401,7 +409,8 @@ void SetViewStatus(const std::string& status) {
 
 void ConfigureRecommendationPreviews(double minClearRate, bool separateNewAndRepeatTracks,
                                       bool enableBeatLeader, bool enableScoreSaber, bool enableClans, bool enableSync,
-                                      bool enableAccSaber, const std::string& accCategory, int requiredSyncScoreboards) {
+                                      bool enableAccSaber, const std::string& accCategory, int requiredSyncScoreboards,
+                                      bool scoreSaberNativePrediction) {
     {
         std::lock_guard<std::mutex> lock(previewMutex);
         previewLists.assign(10, {});
@@ -420,6 +429,7 @@ void ConfigureRecommendationPreviews(double minClearRate, bool separateNewAndRep
         }
         for (int i = 7; i < 10; ++i) previewLists[i].title = std::string(listNames[i]) +
             (accCategory == "overall" ? "" : " (" + AccSaberCategoryName(accCategory) + ")");
+        for (int i = 3; i < 6; ++i) previewLists[i].scoreSaberNative = scoreSaberNativePrediction;
         if (enableSync) activeLists.push_back(6);
         if (enableClans) {
             PreviewList clan; clan.clan = true; clan.title = "BeatLeader - Maps to Conquer";

@@ -144,8 +144,8 @@ void AccuracyTrainingContract() {
         CHECK(AccuracyCurve({point(21, 7, 1)}, system).Predict(7) == .999);
         CHECK(close(AccuracyCurve({point(22, 7, .55)}, system).Predict(9), .55));
     }
-    // Personal selectors for both star-based services use the shared fit.
-    const std::vector<MapEntry> profile{point(1, 5, .96), point(2, 6, .92), point(3, 7, .94)};
+    // Personal selectors retain the shared accuracy fit with only one observed rating.
+    const std::vector<MapEntry> profile{point(1, 6, .96), point(2, 6, .92), point(3, 6, .94)};
     for (auto system : {RatingSystem::BeatLeader, RatingSystem::ScoreSaber}) {
         for (auto kind : {ListKind::NotPlayed, ListKind::ToImprove}) {
             auto candidate = kind == ListKind::ToImprove ? profile[1] : point(4, 6, .60);
@@ -360,7 +360,7 @@ void BeatLeaderSpeedRecommendations() {
 
     auto player = Score(10);
     player.accuracy = 0.94026875;
-    player.stars = player.difficulties.front().stars = 9;
+    player.stars = player.difficulties.front().stars = chart.stars;
     auto previous = charts.front();
     previous.pp = 440;
     previous.accuracy = player.accuracy;
@@ -398,7 +398,18 @@ void BeatLeaderSpeedRecommendations() {
     CHECK(best.size() == 1);
     CHECK(best[0].recommendedModifier == "Slower Song (0.85×) + Disappearing Arrows");
 
+    auto fasterBest = Score(11, PredictBeatLeaderPp(.94026875, *rated));
+    fasterBest.stars = rated->stars;
+    const std::vector<MapEntry> speedHistory{player, fasterBest};
+    const auto speedTrend = BuildAbilityChart(speedHistory);
+    const auto pointsPick = SelectRecommendations(charts, ListKind::NotPlayed, 1, 0, speedHistory,
+        RatingSystem::BeatLeader, 0, false, {}, true);
+    CHECK(pointsPick.size() == 1 && pointsPick[0].recommendedModifier == "Faster Song (1.20×)");
+    CHECK(std::abs(pointsPick[0].predictedPp - speedTrend.curve.back().points) < .001);
+    CHECK(std::abs(pointsPick[0].predictedPp - PredictBeatLeaderPp(pointsPick[0].predictedAccuracy, *rated)) < .001);
+
     auto catalogPlayer = player;
+    catalogPlayer.stars = catalogPlayer.difficulties.front().stars = 9;
     catalogPlayer.pp = 600;
     ScoreHistory history{true, "123", RatingSystem::BeatLeader, {catalogPlayer}};
     auto incoming = Chart(24, 7);
@@ -1300,6 +1311,55 @@ void ExportAbilityPreview() {
             output.write(reinterpret_cast<const char*>(bitmap.pixels.data() + (y * bitmap.width + x) * 4), 3);
 }
 
+void PointsRecommendationsContract() {
+    const auto chartAt = [](int id, double stars, double pp) {
+        auto entry = Score(id, pp);
+        auto& difficulty = entry.difficulties[0];
+        entry.stars = difficulty.stars = stars;
+        difficulty.accRating = stars;
+        difficulty.passRating = stars;
+        difficulty.techRating = stars / 2.0;
+        difficulty.predictedAcc = .97;
+        difficulty.noteSpan = 120;
+        difficulty.notes = 250;
+        return entry;
+    };
+    const std::vector<MapEntry> history{chartAt(9400, 6, 340), chartAt(9401, 9, 220)};
+    const auto easier = chartAt(9402, 6, 0);
+    const auto harder = chartAt(9403, 9, 0);
+    for (const auto system : {RatingSystem::BeatLeader, RatingSystem::ScoreSaber}) {
+        const auto scoreAt = [&](const MapEntry& chart, double acc) {
+            return system == RatingSystem::BeatLeader ? PredictBeatLeaderPp(acc, chart.difficulties[0])
+                                                     : ScoreSaberPp(chart.stars, acc);
+        };
+        // At matching historical accuracies the old estimator favored the harder chart.
+        CHECK(scoreAt(harder, .95) > scoreAt(easier, .95));
+        const auto trend = BuildAbilityChart(history, false, system);
+        CHECK(std::abs(EstimateRecommendationTargetStars(history, system, 0.0) - 6.0) < .05);
+        const auto picks = SelectRecommendations({harder, easier}, ListKind::NotPlayed, 10, 0, history, system, 0.0);
+        CHECK(picks.size() == 2 && picks.front().hash == easier.hash && picks.back().hash == harder.hash);
+        CHECK(std::abs(picks.front().predictedPp - trend.curve.front().points) < .001);
+        CHECK(std::abs(picks.back().predictedPp - trend.curve.back().points) < .001);
+        for (const auto& pick : picks) CHECK(std::abs(scoreAt(pick, pick.predictedAccuracy) - pick.predictedPp) < .001);
+
+        auto weakBest = chartAt(9404, 6, 155);
+        auto replayHistory = history;
+        replayHistory.push_back(weakBest);
+        const auto replays = SelectRecommendations({weakBest}, ListKind::ToImprove, 10, 0, replayHistory, system, 0.0);
+        CHECK(replays.size() == 1 && replays[0].currentPp == weakBest.pp && replays[0].weightedPpGain > 0);
+        CHECK(std::abs(replays[0].predictedPp - BuildAbilityChart(replayHistory, false, system).curve.front().points) < .001);
+
+        CHECK(ForecastPoints(trend.curve, 9.375).weight == .5);
+        CHECK(ForecastPoints(trend.curve, 9.75).weight == 0.0);
+        const auto sparse = SelectRecommendations({harder}, ListKind::NotPlayed, 1, 0, {history[0]}, system, 0.0);
+        CHECK(sparse.size() == 1 && std::abs(sparse[0].predictedPp - scoreAt(harder, .95)) < .001);
+    }
+    const auto capped = ProjectPoints([](double acc) { return 100.0 * acc; }, .9, {500.0, 1.0});
+    CHECK(capped.accuracy == .999 && capped.points == 100.0 * capped.accuracy);
+    CHECK(ProjectPoints([](double acc) { return 100.0 * acc; }, .9, {25.0, 1.0}).points == 0.0);
+    std::cout << "PASS: the PP trend drives both star bands and personal playlist choices, with score bounds and sparse-profile fallback\n";
+}
+
 void AccountLookupContract() {
     const auto bl = AccountService::BeatLeader, ss = AccountService::ScoreSaber;
     AccountQuery query; std::string error;
@@ -1492,6 +1552,181 @@ void DefaultRealmCompatibility() {
     std::cout << "PASS: one realm fallback per operation, accepted query formats and default rating validation\n";
 }
 
+void ScoreSaberPpv3Realm() {
+    const auto realm = ScoreSaberRealm::Ppv3;
+    const auto leaderboard = [](int id, double stars, int realmId, bool positive = false) {
+        return "{\"id\":" + std::to_string(id) + ",\"createdAt\":\"2020-08-02T12:00:00Z\",\"map\":{\"hash\":\"" + Hash(id) + "\",\"songName\":\"Song " +
+            std::to_string(id) + "\"},\"difficulty\":{\"rawDifficulty\":\"_ExpertPlus_SoloStandard\",\"gameMode\":\"SoloStandard\"},\"realm\":{\"realmId\":" +
+            std::to_string(realmId) + ",\"stars\":" + std::to_string(stars) + ",\"leaderboardStatus\":\"" +
+            (stars > 0 ? "RANKED" : "UNRANKED") + "\",\"positiveModifiers\":" + (positive ? "true" : "false") + "}}";
+    };
+    const auto score = [&](int id, double stars, int realmId, double pp, bool dated = true) {
+        return "{\"leaderboard\":" + leaderboard(id, stars, realmId) + ",\"score\":{\"id\":" + std::to_string(id) +
+            ",\"accuracy\":0.93,\"pp\":" + std::to_string(pp) +
+            ",\"playOutcome\":\"CLEAR\",\"mods\":[]" + (dated ? ",\"createdAt\":\"2026-12-23T00:00:00.125Z\"" : "") + "}}";
+    };
+    const std::string curveJson = R"({"maxPP":300,"curve":[[1,2],[0.9,1],[0,0]],"positiveModifierCurve":[[1,3],[0.9,2],[0.55,0.4],[0,0]]})";
+    ScoreSaberPpCurve curve;
+    CHECK(ParseScoreSaberPpCurve(curveJson, false, curve) && std::abs(curve.PpAt(.95) - 450) < 1e-9);
+    CHECK(ParseScoreSaberPpCurve(curveJson, true, curve) && std::abs(curve.PpAt(.95) - 750) < 1e-9);
+    CHECK(!ParseScoreSaberPpCurve(R"({"maxPP":300,"curve":[[0.9,1],[1,2]]})", false, curve));
+
+    const auto scores = Page(1, 3, {score(11, 6.5, 2, 240), score(12, 7.5, 2, 250), score(13, 0, 1, 0)});
+    std::vector<MapEntry> maps;
+    std::vector<Attempt> attempts;
+    std::string error;
+    CHECK(ParseScoreSaberEntries(scores, maps, error, nullptr, realm, true) && maps.size() == 3);
+    CHECK(maps.front().timepost == Time("\"2026-12-23T00:00:00.125Z\""));
+    std::vector<MapEntry> undated;
+    CHECK(ParseScoreSaberEntries(Page(1, 1, {score(14, 7, 2, 240, false)}), undated, error, nullptr, realm, true));
+    CHECK(undated.size() == 1 && undated.front().timepost == 0.0);
+    CHECK(ParseAttemptPage(scores, attempts, error, nullptr, RatingSystem::ScoreSaber, realm));
+    CHECK(attempts.size() == 3 && attempts.front().ratingEpoch == 2 && attempts.back().stars == 0);
+    CHECK(ParseSyncPage(scores, RatingSystem::ScoreSaber, true, maps, error, nullptr, realm));
+    CHECK(!ParseScoreSaberEntries(Page(1, 1, {score(11, 6.5, 1, 240)}), maps, error, nullptr, realm, true));
+    CHECK(!ParseScoreSaberEntries(Page(1, 1, {leaderboard(21, 7, 1)}), maps, error, nullptr, realm));
+    CHECK(!ParseScoreSaberEntries(Page(1, 1, {Chart(21, 7)}), maps, error, nullptr, realm));
+
+    int profileRequests = 0, curveRequests = 0, defaultRequests = 0;
+    const HttpGetter get = [&](const std::string& url, std::string& body, std::string& failure) {
+        failure.clear();
+        if (url.find("/api/v2/players/123/scores?realmId=PPv3&personalBest=true") != std::string::npos) {
+            ++profileRequests;
+            body = scores;
+        } else if (url.find("/api/v2/leaderboards?status=RANKED&realmId=PPv3") != std::string::npos) {
+            body = Page(1, 1, {leaderboard(21, 7, 2, true)});
+        } else if (url.ends_with("/api/v2/realms/2/pp-curve?leaderboardId=21")) {
+            ++curveRequests;
+            body = curveJson;
+        } else if (url.find("/api/player/123/scores?") != std::string::npos) {
+            ++defaultRequests;
+            body = Page(1, 1, {Chart(31, 8, true)});
+        } else {
+            failure = "Unexpected PPv3 test URL " + url;
+            return false;
+        }
+        return true;
+    };
+    ScoreHistory history;
+    history.importAttempts = false;
+    CHECK(FetchServiceRecommendations(RatingSystem::ScoreSaber, "123", ListKind::NotPlayed, 1, maps,
+        error, .0, nullptr, &history, get, false, false, false, 0, realm));
+    CHECK(profileRequests == 1 && curveRequests == 1 && defaultRequests == 0 && maps.size() == 1);
+    CHECK(history.scoreSaberRealm == realm && maps.front().leaderboardId == "21");
+    CHECK(std::abs(curve.PpAt(maps.front().predictedAccuracy) - maps.front().predictedPp) < 1e-6);
+    CHECK(std::abs(maps.front().predictedPp - 245) < 1e-5 && maps.front().weightedPpGain > 0);
+    CHECK(FetchServiceRecommendations(RatingSystem::ScoreSaber, "123", ListKind::NotPlayed, 1, maps,
+        error, .0, nullptr, &history, get, false, false, false, 0, realm));
+    CHECK(profileRequests == 1 && curveRequests == 1 && maps.size() == 1);
+    history.scoreSaberCurves.clear();
+    const HttpGetter unavailable = [&](const std::string& url, std::string& body, std::string& failure) {
+        if (url.find("/pp-curve?") == std::string::npos) return get(url, body, failure);
+        failure = "Leaderboard API returned HTTP 429.";
+        return false;
+    };
+    CHECK(!FetchServiceRecommendations(RatingSystem::ScoreSaber, "123", ListKind::NotPlayed, 1, maps,
+        error, .0, nullptr, &history, unavailable, false, false, false, 0, realm));
+    CHECK(error.find("ScoreSaber PPv3 scoring") != std::string::npos && maps.empty());
+    CHECK(LoadScoreHistory("123", RatingSystem::ScoreSaber, history, error, get, false, false));
+    CHECK(defaultRequests == 1 && history.scoreSaberRealm == ScoreSaberRealm::Default &&
+          history.scores.size() == 1 && history.scores.front().stars == 8 && history.scoreSaberCurves.empty());
+    std::cout << "PASS: ScoreSaber PPv3 realm, neutral unrated rows, chart scoring, cache and realm switches\n";
+}
+
+void ScoreSaberNativeSuggestions() {
+    constexpr auto realm = ScoreSaberRealm::Ppv3;
+    const std::string player = "999927";
+    const auto attemptPath = "tests/attempt-sandbox/scoresaber_" + player + ".json";
+    const auto leaderboard = [](int id, int hash, const char* difficulty, int realmId = 2) {
+        return "{\"id\":" + std::to_string(id) + ",\"map\":{\"hash\":\"" + Hash(hash) + "\",\"songName\":\"Song " +
+            std::to_string(hash) + "\"},\"difficulty\":{\"gameMode\":\"SoloStandard\",\"rawDifficulty\":\"_" +
+            difficulty + "_SoloStandard\"},\"realm\":{\"realmId\":" + std::to_string(realmId) +
+            ",\"stars\":13.25,\"leaderboardStatus\":\"RANKED\"}}";
+    };
+    const auto suggestion = [&](int id, int hash, const char* difficulty, double gain, bool replay = false, int realmId = 2) {
+        return "{\"leaderboard\":" + leaderboard(id, hash, difficulty, realmId) + ",\"pp\":295.125,\"accuracy\":0.89625,\"gain\":" +
+            std::to_string(gain) + ",\"current\":" + (replay ? "{\"accuracy\":0.85,\"pp\":230.5}" : "null") + "}";
+    };
+    const auto feed = [&] {
+        return "{\"playNext\":[" + suggestion(1, 1, "ExpertPlus", 5) + "," + suggestion(2, 2, "ExpertPlus", 12) +
+            "," + suggestion(6, 2, "Expert", 13) + "," + suggestion(3, 3, "ExpertPlus", 6) +
+            "],\"improve\":[" + suggestion(4, 4, "ExpertPlus", 12.5, true) + "," + suggestion(5, 5, "ExpertPlus", 4, true) + "]}";
+    };
+    const double now = Run(1, AttemptOutcome::Fail).timestamp;
+    const auto run = [&](int id, int hash, const char* difficulty, const std::string& outcome, const std::string& mods = "[]") {
+        return "{\"leaderboard\":" + leaderboard(id, hash, difficulty) + ",\"score\":{\"id\":" + std::to_string(id) +
+            ",\"pp\":230.5,\"accuracy\":0.85,\"createdAt\":" + std::to_string(static_cast<long long>(now - 60.0)) +
+            ",\"playOutcome\":\"" + outcome + "\",\"mods\":" + mods + "}}";
+    };
+    std::vector<Attempt> stored;
+    std::string error;
+    auto fail = Run(1, AttemptOutcome::Fail);
+    fail.source = "local";
+    fail.id = "scoresaber-native-tests-fail";
+    fail.timestamp = now - 60.0;
+    CHECK(SaveAttemptHistory("scoresaber", player, {fail}, stored, error));
+    int calls = 0, profileCalls = 0;
+    const auto get = [&](const std::string& url, std::string& body, std::string& failure) {
+        failure.clear();
+        CHECK(url.find(player) != std::string::npos && url.find("realmId=PPv3") != std::string::npos);
+        if (url.ends_with("/suggestions?realmId=PPv3")) { ++calls; body = feed(); return true; }
+        ++profileCalls;
+        if (url.find("personalBest=all") != std::string::npos) {
+            body = Page(1, 3, {run(4, 4, "ExpertPlus", "CLEAR"), run(2, 2, "ExpertPlus", "FAIL"),
+                               run(3, 3, "ExpertPlus", "RESTART")});
+        } else {
+            CHECK(url.find("personalBest=true") != std::string::npos);
+            body = Page(1, 1, {run(4, 4, "ExpertPlus", "CLEAR")});
+        }
+        return true;
+    };
+    std::vector<MapEntry> entries;
+    ScoreHistory history;
+    auto pick = [&](ListKind kind, int limit, int grace, ScoreSaberRealm selected = ScoreSaberRealm::Ppv3) {
+        return FetchScoreSaberNative(player, kind, limit, entries, error, history, grace, selected, get, false);
+    };
+    CHECK(!pick(ListKind::Combined, 10, 0, ScoreSaberRealm::Default) && calls == 0 && error.find("require the PPv3") != std::string::npos);
+    CHECK(pick(ListKind::NotPlayed, 3, 0));
+    CHECK(entries.size() == 3 && entries[0].leaderboardId == "1" && entries[1].leaderboardId == "2" && entries[2].leaderboardId == "3");
+    CHECK(entries[1].predictedAccuracy == .89625 && entries[1].predictedPp == 295.125 && entries[1].weightedPpGain == 12);
+    CHECK(entries[1].stars == 13.25 && !entries[1].isImprovement && entries[1].difficulties.front().name == "ExpertPlus");
+    CHECK(pick(ListKind::ToImprove, 3, 0) && entries.size() == 2 && entries.front().leaderboardId == "4");
+    CHECK(entries.front().currentPp == 230.5 && entries.front().isImprovement);
+    CHECK(pick(ListKind::Combined, 3, 0));
+    CHECK(entries.size() == 3 && entries[0].leaderboardId == "6" && entries[1].leaderboardId == "4" && entries[2].leaderboardId == "3");
+    CHECK(calls == 1 && profileCalls == 0 && !history.loaded);
+    CHECK(pick(ListKind::NotPlayed, 2, 1));
+    CHECK(entries.size() == 2 && entries[0].leaderboardId == "6" && entries[1].leaderboardId == "3");
+    CHECK(pick(ListKind::ToImprove, 2, 1) && entries.size() == 1 && entries.front().leaderboardId == "5");
+    CHECK(calls == 2 && profileCalls == 1);
+    history.importAttempts = false;
+    CHECK(pick(ListKind::Combined, 10, 1));
+    CHECK(entries.size() == 3 && entries[0].leaderboardId == "6" && entries[1].leaderboardId == "3" && entries[2].leaderboardId == "5");
+    CHECK(calls == 3 && profileCalls == 2 && !history.loaded);
+    std::filesystem::remove(attemptPath);
+    for (const auto& bad : {std::string("{}"), std::string("{\"improve\":[],\"playNext\":[3]}"),
+                            "{\"improve\":[],\"playNext\":[" + suggestion(1, 1, "ExpertPlus", 5, false, 1) + "]}"}) {
+        ScoreHistory fresh;
+        int failures = 0;
+        const auto invalid = [&](const std::string&, std::string& body, std::string&) { ++failures; body = bad; return true; };
+        CHECK(!FetchScoreSaberNative(player, ListKind::Combined, 10, entries, error, fresh, 7, realm, invalid, false));
+        CHECK(entries.empty() && !error.empty() && !fresh.scoreSaberNativeLists && failures == 1);
+    }
+    ScoreHistory fresh;
+    const auto empty = [](const std::string&, std::string& body, std::string&) { body = R"({"improve":[],"playNext":[]})"; return true; };
+    CHECK(FetchScoreSaberNative(player, ListKind::Combined, 10, entries, error, fresh, 7, realm, empty, false) && entries.empty());
+    fresh.scoreSaberNativeLists.reset();
+    int unavailableCalls = 0;
+    const auto unavailable = [&](const std::string&, std::string&, std::string& failure) {
+        ++unavailableCalls;
+        failure = "Leaderboard API returned HTTP 429.";
+        return false;
+    };
+    CHECK(!FetchScoreSaberNative(player, ListKind::Combined, 10, entries, error, fresh, 7, realm, unavailable, false));
+    CHECK(unavailableCalls == 1 && entries.empty() && error.find("429") != std::string::npos);
+    std::cout << "PASS: ScoreSaber Native order, chart identity, provider values, grace, and failure handling\n";
+}
+
 #include "clan_recommendation_tests.hpp"
 #include "sync_playlist_tests.hpp"
 #include "accsaber_tests.hpp"
@@ -1518,10 +1753,13 @@ int main(int argc, char** argv) {
         BeatLeaderOneSaberGain(); ReplayGracePeriod(); AttemptEvidence(); BeatLeaderAttemptReconciliation(); AttemptImportAndStorage();
         ActualAttemptSchemas();
         AbilityChartContract();
+        PointsRecommendationsContract();
         ClanIcons();
         AccountLookupContract();
         ConcurrentRefreshContract();
         DefaultRealmCompatibility();
+        ScoreSaberPpv3Realm();
+        ScoreSaberNativeSuggestions();
         SyncPlaylistContract(); AccSaberContract(); ThreeServiceSyncContract();
         if (argc > 1 && std::string(argv[1]) == "--export-ability-chart") ExportAbilityPreview();
         std::cout << "All " << checks << " regression checks passed.\n";

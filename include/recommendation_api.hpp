@@ -49,6 +49,13 @@ struct ClanPlaylistRecommendations {
     ClanSearchState searchState;
 };
 
+struct ScoreSaberNativeLists {
+    std::string playerId;
+    int graceDays{0};
+    bool importAttempts{true};
+    std::vector<MapEntry> playNext, improve;
+};
+
 // Owned by one refresh worker; never shared with the settings UI.
 struct ScoreHistory {
     bool loaded{false};
@@ -70,11 +77,15 @@ struct ScoreHistory {
     std::vector<MapEntry> accCatalog;
     std::vector<AccSaberCategory> accCategories;
     std::string linkedBeatLeaderId, linkedScoreSaberId;
+    ScoreSaberRealm scoreSaberRealm{ScoreSaberRealm::Default};
+    std::unordered_map<std::string, ScoreSaberPpCurve> scoreSaberCurves;
+    std::optional<ScoreSaberNativeLists> scoreSaberNativeLists;
 };
 
 struct SyncAccount {
     std::string service, playerId;
     ScoreHistory* history{nullptr};
+    ScoreSaberRealm scoreSaberRealm{ScoreSaberRealm::Default};
 };
 bool FetchSyncPlaylist(const std::vector<SyncAccount>& accounts, int requiredScoreboards,
                        std::vector<MapEntry>& entries, std::string& error);
@@ -96,7 +107,9 @@ bool FetchRecommendations(const std::string& service,
                           StarRange* beatLeaderNotPlayedRange = nullptr,
                           ScoreHistory* history = nullptr,
                           bool beatLeaderModifiers = false,
-                          int replayGracePeriodDays = 0);
+                          int replayGracePeriodDays = 0,
+                          ScoreSaberRealm scoreSaberRealm = ScoreSaberRealm::Ppv3,
+                          bool scoreSaberNativePrediction = true);
 
 bool FetchBeatLeaderNotPlayedStarRange(const std::string& playerId,
                                        double minClearRate,

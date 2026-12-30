@@ -2,7 +2,7 @@
 
 RankedTools creates personalized BeatLeader, ScoreSaber and AccSaber playlists to help you gain PP, improve existing scores, and discover ranked maps suited to your ability. This is the Windows x64 PCVR port of the Quest mod.
 
-**Preview version 0.1.31-pcvr.1 targets Beat Saber 1.40.8 and 1.44.1.** Use the ZIP matching your game version. It includes the C# plugin and native recommendation engine. BeatLeader recommendations include ranked Standard and OneSaber charts. The **BeatLeader Modifiers** toggle supports personal playlists and both clan modes. Refresh playlists after changing the toggle. Follow the [PCVR tester checklist](TESTING.md) for in-game verification.
+**Preview version 0.1.33-pcvr.1 targets Beat Saber 1.40.8 and 1.44.1.** Use the ZIP matching your game version. It includes the C# plugin and native recommendation engine. BeatLeader recommendations include ranked Standard and OneSaber charts. The **BeatLeader Modifiers** toggle supports personal playlists and both clan modes. Refresh playlists after changing the toggle. Follow the [PCVR tester checklist](TESTING.md) for in-game verification.
 
 ## Install
 
@@ -21,7 +21,8 @@ Enable **Create Sync playlist** after selecting at least two accounts to fill mi
 - The default layout creates one combined **PP Gain** playlist for each enabled leaderboard. **Separate New and Repeat Tracks** is off by default; enable it for separate **Not Played** and **To Improve** playlists.
 - **Min Clear Rate** defaults to 50% and ranges from 0–95% in 5% steps. At 0%, the threshold and chance adjustment are disabled. Clearability is a heuristic, not a measured probability.
 - Clan playlists include personalized capture/progress suggestions, optional legacy ordering, main/all-clan selection, clan artwork, and capture targets. Only your primary clan receives actual contributions; secondary-clan results are labeled what-if estimates.
-- **Song details** has playlist and song navigation, predictions, weighted gains, confidence, and nearby attempt evidence. **Points chart** shows raw PP by stars for BeatLeader and ScoreSaber, or raw AP by category complexity for AccSaber. Navigation stays above the scrolling details. Full refresh messages and warnings appear beneath the song or chart information.
+- **ScoreSaber Native PP Prediction** is available in PPv3 and is on by default. It uses ScoreSaber's suggestions with Replay Grace Period. Main always uses RankedTools predictions and the ScoreSaber Points chart. Your saved Native choice returns when you switch back to PPv3.
+- **Song details** shows predictions and weighted gains. RankedTools forecasts also show confidence and nearby attempt evidence. **Points chart** shows raw PP by stars for BeatLeader and ScoreSaber in RankedTools prediction mode, or raw AP by category complexity for AccSaber. Full refresh messages and warnings appear beneath the song or chart information.
 - Local solo attempts and available public attempt imports are enabled by default. Configure your own IDs when recording. Practice, quit, restart, failure, modifier, and replay handling retains the existing recommendation semantics. Recognized BeatLeader and ScoreSaber replay sessions are excluded; if a loaded leaderboard mod's replay state cannot be verified, local recording skips that session and logs a warning. Public imports remain usable.
 - Refresh captures settings when it starts. Changes take effect on the next refresh. Saved playlists retain the stable `RankedPractice_` filenames. API or save failures preserve previous affected output; cleanup only targets this mod's generated files.
 

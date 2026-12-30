@@ -1,5 +1,4 @@
-// Included by recommendation.cpp inside rankedpractice, sharing the fitted
-// accuracy/clearability algorithms without sharing PP formulas or star scales.
+// Included by recommendation.cpp inside rankedpractice, sharing the profile models.
 namespace {
 double AccRound(double value, double scale = 1e6) { return std::floor(value * scale + .5) / scale; }
 bool AccSpeedModified(const MapEntry& entry) {
@@ -71,6 +70,7 @@ std::vector<MapEntry> SelectAccSaberRecommendations(const std::vector<MapEntry>&
         const auto training = AccCategoryScores(scores, category.code, true);
         const AccuracyCurve accuracy(training, RatingSystem::AccSaber, true);
         if (!accuracy.HasObservations()) continue;
+        const auto pointsTrend = FitPointsTrend(accuracy.Observations());
         const auto baseline = AccCategoryScores(scores, category.code, false);
         std::unordered_map<std::string, MapEntry> best;
         for (const auto& score : baseline) {
@@ -105,10 +105,13 @@ std::vector<MapEntry> SelectAccSaberRecommendations(const std::vector<MapEntry>&
             if ((kind == ListKind::NotPlayed && played) || (kind == ListKind::ToImprove && !played)) continue;
             if (gracePeriod.Hides(key, played)) continue;
             const double complexity = *chart.difficulties[0].complexity;
-            const double predictedScore = std::floor(accuracy.Predict(complexity) * chart.maxScore);
+            const auto scoreAt = [&](double acc) { return AccSaberAp(acc, complexity, category.scoreCurve); };
+            const auto performance = ProjectPoints(scoreAt, accuracy.Predict(complexity), ForecastPoints(pointsTrend, complexity));
+            if (performance.points <= 0.0) continue;
+            const double predictedScore = std::floor(performance.accuracy * chart.maxScore);
             if (existing != best.end() && predictedScore <= existing->second.scoreNoMods) continue;
             chart.predictedAccuracy = AccRound(predictedScore / chart.maxScore, 1e10);
-            chart.predictedPp = AccSaberAp(chart.predictedAccuracy, complexity, category.scoreCurve);
+            chart.predictedPp = scoreAt(chart.predictedAccuracy);
             chart.currentPp = existing == best.end() ? 0 : existing->second.pp;
             std::vector<double> changed;
             for (const auto& [scoreKey, score] : best) if (scoreKey != key) changed.push_back(score.pp);

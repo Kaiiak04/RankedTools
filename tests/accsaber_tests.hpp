@@ -44,6 +44,29 @@ void AccSaberContract() {
     CHECK(std::abs(AccSaberPositionWeight(0, c.weightCurve) - 1) < 1e-12);
     CHECK(std::abs(AccSaberPositionWeight(15, c.weightCurve) - .1) < 1e-12);
     CHECK(std::abs(AccSaberPositionWeight(1, c.weightCurve) - .965) > .001);
+    const auto atComplexity = [&](int id, double complexity, double rawAp) {
+        auto entry = Score(id, rawAp);
+        entry.difficulties[0].complexity = complexity;
+        entry.categoryCode = c.code;
+        entry.maxScore = 100000.0;
+        entry.scoreNoMods = 95000.0;
+        return entry;
+    };
+    CHECK(AccSaberAp(.95, 8, c.scoreCurve) > AccSaberAp(.95, 3, c.scoreCurve));
+    const std::vector<MapEntry> pointsHistory{
+        atComplexity(9405, 3, AccSaberAp(.99, 3, c.scoreCurve)),
+        atComplexity(9406, 8, AccSaberAp(.90, 8, c.scoreCurve))};
+    const auto easier = atComplexity(9407, 3, 0);
+    const auto harder = atComplexity(9408, 8, 0);
+    const auto pointsPicks = SelectAccSaberRecommendations({harder, easier}, pointsHistory, {c}, {}, c.code, ListKind::Combined, 10, 0.0);
+    const auto pointsChart = BuildAccSaberAbilityChart(pointsHistory, c.code);
+    CHECK(pointsPicks.size() == 2 && pointsPicks.front().hash == easier.hash && pointsPicks.back().hash == harder.hash);
+    for (const auto& pick : pointsPicks) {
+        const double targetAp = ForecastPoints(pointsChart.curve, pick.stars).points;
+        const double nextScoreAp = AccSaberAp(pick.predictedAccuracy + 1.0 / pick.maxScore, pick.stars, c.scoreCurve);
+        CHECK(pick.predictedPp <= targetAp + .001 && nextScoreAp >= targetAp - .001);
+        CHECK(AccSaberAp(pick.predictedAccuracy, pick.stars, c.scoreCurve) == pick.predictedPp);
+    }
     rapidjson::Document live; live.Parse(AccFixture("live-ap-reference").c_str());
     AccSaberCurve liveCurve;
     CHECK(!live.HasParseError() && AccCurve(live["curve"], false, liveCurve, error, AccFixtureGet));

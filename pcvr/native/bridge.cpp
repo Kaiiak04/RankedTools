@@ -162,6 +162,7 @@ void Snapshot(Writer &w) {
     Numeric(w, "minClearRate", snapshotSettings.minClearRate * 100);
     Flag(w, "enableBeatLeader", snapshotSettings.enableBeatLeader);
     Flag(w, "enableScoreSaber", snapshotSettings.enableScoreSaber);
+    Flag(w, "scoreSaberNativePrediction", snapshotSettings.UsesScoreSaberNative());
     Flag(w, "enableAccSaber", snapshotSettings.enableAccSaber);
     Text(w, "accSaberCategory", snapshotSettings.accSaberCategory);
     Numeric(w, "requiredSyncScoreboards", snapshotSettings.requiredSyncScoreboards);
@@ -219,6 +220,8 @@ RefreshSettings Settings(const Json &j) {
     RefreshSettings s;
     s.beatLeaderPlayerId = String(j, "beatLeaderPlayerId");
     s.scoreSaberPlayerId = String(j, "scoreSaberPlayerId");
+    s.scoreSaberRealm = Number(j, "scoreSaberRealm", 2) == 2 ? ScoreSaberRealm::Ppv3 : ScoreSaberRealm::Default;
+    s.scoreSaberNativePrediction = Bool(j, "scoreSaberNativePrediction", true);
     s.accSaberPlayerId = String(j, "accSaberPlayerId");
     s.accSaberCategory = NormalizeAccSaberCategory(String(j, "accSaberCategory", "overall"));
     s.requiredSyncScoreboards = NormalizeRequiredSyncScoreboards(static_cast<int>(std::clamp(Number(j, "requiredSyncScoreboards", 2), 2.0, static_cast<double>(kLeaderboardServices.size()))));
@@ -381,7 +384,7 @@ void Initialize(const Json &j) {
     paths.clanSearch = root / "clan-search";
     paths.icons = root / "assets";
     paths.caBundle = root / "cacert.pem";
-    paths.userAgent = "RankedTools/0.1.31-pcvr.1 (Beat Saber PCVR mod)";
+    paths.userAgent = "RankedTools/0.1.33-pcvr.1 (Beat Saber PCVR mod)";
     if (!std::filesystem::is_regular_file(paths.caBundle))
         throw std::runtime_error("RankedTools' CA bundle is missing. Extract the complete preview ZIP.");
     if (std::filesystem::file_size(paths.caBundle) > 2 * 1024 * 1024)

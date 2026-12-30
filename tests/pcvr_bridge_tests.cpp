@@ -144,6 +144,7 @@ int main() {
         snapshot = Call(R"({"command":"snapshot"})");
         CHECK(!snapshot["running"].GetBool());
         CHECK(snapshot["succeeded"].GetBool());
+        CHECK(snapshot["scoreSaberNativePrediction"].GetBool());
         CHECK(snapshot["playlists"].Size() == 2);
         const auto& sync = snapshot["playlists"][1];
         CHECK(sync["kind"].GetDouble() == 3 && sync["ready"].GetBool());
@@ -179,6 +180,12 @@ int main() {
         snapshot = Call(R"({"command":"snapshot"})");
         CHECK(snapshot["playlists"].Size() == 1);
         CHECK(snapshot["playlists"][0]["kind"].GetDouble() == 2 && snapshot["playlists"][0]["ready"].GetBool());
+        Call(R"({"command":"refresh","scoreSaberPlayerId":"456","enableScoreSaber":true,"enableClanPlaylist":false,"scoreSaberRealm":1,"scoreSaberNativePrediction":true})");
+        snapshot = Call(R"({"command":"snapshot"})");
+        CHECK(!snapshot["scoreSaberNativePrediction"].GetBool());
+        Call(R"({"command":"refresh","scoreSaberPlayerId":"456","enableScoreSaber":true,"enableClanPlaylist":false,"scoreSaberRealm":2,"scoreSaberNativePrediction":true})");
+        snapshot = Call(R"({"command":"snapshot"})");
+        CHECK(snapshot["scoreSaberNativePrediction"].GetBool());
         Call(R"({"command":"refresh","beatLeaderPlayerId":"76561198000000001","enableBeatLeader":false,"enableScoreSaber":false,"enableClanPlaylist":false,"enableAccSaber":true,"accSaberPlayerId":"789","accSaberCategory":"true_acc","requiredSyncScoreboards":3})");
         snapshot = Call(R"({"command":"snapshot"})");
         CHECK(snapshot["enableAccSaber"].GetBool() && snapshot["requiredSyncScoreboards"].GetDouble() == 3);

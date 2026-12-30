@@ -29,14 +29,15 @@ bool FetchSyncAccountsInternal(const std::vector<SyncAccount>& requested, int re
             provider.catalog = history.accCatalog;
         } else {
             const auto system = account.service == "BeatLeader" ? RatingSystem::BeatLeader : RatingSystem::ScoreSaber;
-            if (!LoadScoreHistory(account.playerId, system, history, failure, get, pace, false)) return false;
+            if (!LoadScoreHistory(account.playerId, system, history, failure, get, pace, false, account.scoreSaberRealm)) return false;
             const bool bl = system == RatingSystem::BeatLeader;
-            const auto getter = bl ? get : DefaultRealmCompatibleGet(get);
+            const auto getter = bl ? get : ScoreSaberRealmGet(get, account.scoreSaberRealm);
             if (!FetchPages<MapEntry>([&](int page) {
-                return std::string(bl ? "https://api.beatleader.com/maps?type=ranked&count=100&sortBy=stars&order=desc&page=" :
-                    "https://scoresaber.com/api/v2/leaderboards?status=RANKED&realmId=1&limit=100&sortBy=stars&sortDirection=desc&page=") + std::to_string(page);
+                if (bl) return std::string("https://api.beatleader.com/maps?type=ranked&count=100&sortBy=stars&order=desc&page=") + std::to_string(page);
+                return std::string("https://scoresaber.com/api/v2/leaderboards?status=RANKED&realmId=") +
+                    ScoreSaberRealmQuery(account.scoreSaberRealm) + "&limit=100&sortBy=stars&sortDirection=desc&page=" + std::to_string(page);
             }, provider.catalog, failure, [&](const auto& body, auto& rows, auto& message, auto* info) {
-                return ParseSyncPage(body, system, false, rows, message, info);
+                return ParseSyncPage(body, system, false, rows, message, info, account.scoreSaberRealm);
             }, getter, pace)) return false;
         }
         if (!history.syncComplete) { failure = "Posted-score identities are incomplete. " + history.syncError; return false; }

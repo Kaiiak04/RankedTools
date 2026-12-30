@@ -64,11 +64,6 @@ void SaveName(AccountService service, const std::string& name) {
     else getModConfig().ScoreSaberPlayerName.SetValue(name);
 }
 
-void RebuildSettings() {
-    if (settingsContentRect) UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(settingsContentRect.ptr());
-    if (settingsScrollContent) settingsScrollContent->UpdateScrollView();
-}
-
 void ReleaseAvatar(AccountRow& row) {
     if (row.image) { row.image->set_sprite(nullptr); row.image->set_enabled(false); }
     if (row.sprite) UnityEngine::Object::Destroy(row.sprite.ptr());
@@ -102,7 +97,7 @@ void UpdatePanel(const std::shared_ptr<AccountPanel>& panel) {
             (profile.rank ? "Rank #" + std::to_string(profile.rank) : panel->service == AccountService::AccSaber ? "Rank unavailable" : "Unranked") + "\nID: " + profile.id));
         panel->rowRevisions[i] = panel->lookup.revision;
     }
-    RebuildSettings();
+    RebuildSettingsLayout();
 }
 
 void SaveSelection(const std::shared_ptr<AccountPanel>& panel, const AccountProfile& profile) {
@@ -280,6 +275,11 @@ void BuildPanel(UnityEngine::Transform* parent, AccountService service) {
 }
 
 } // namespace
+
+void RebuildSettingsLayout() {
+    if (settingsContentRect) UnityEngine::UI::LayoutRebuilder::ForceRebuildLayoutImmediate(settingsContentRect.ptr());
+    if (settingsScrollContent) settingsScrollContent->UpdateScrollView();
+}
 
 void BuildAccountSettings(UnityEngine::Transform* parent) {
     for (auto& old : panels) {

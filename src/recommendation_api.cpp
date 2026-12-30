@@ -69,6 +69,7 @@ struct Context {
     bool applicable{true};
     bool noFail{false};
     bool ranked{true};
+    bool scoreSaberPositiveModifiers{false};
     std::vector<std::string> modifiers;
 };
 
@@ -458,6 +459,7 @@ void UpdateContext(const rapidjson::Value& object, Context& context) {
     ReadNumber(object, "score", context.scoreValue);
     ReadNumber(object, "modifiedScore", context.scoreValue);
     ReadNumber(object, "baseScore", context.baseScoreValue);
+    ReadNumber(object, "unmodifiedScore", context.baseScoreValue);
     ReadNumber(object, "maxScore", context.maxScore);
     ReadTimestamp(object, "timepost", context.timepost);
     ReadTimestamp(object, "timeset", context.timepost);
@@ -465,6 +467,7 @@ void UpdateContext(const rapidjson::Value& object, Context& context) {
     if (context.timepost <= 0.0) ReadTimestamp(object, "createdAt", context.timepost);
     ReadBool(object, "applicable", context.applicable);
     ReadBool(object, "ranked", context.ranked);
+    ReadBool(object, "positiveModifiers", context.scoreSaberPositiveModifiers);
     if (object.HasMember("status") && object["status"].IsInt() && object.HasMember("difficultyName")) {
         context.ranked = object["status"].GetInt() == 3;
     }
@@ -494,6 +497,7 @@ void AddIfComplete(const Context& context, std::vector<MapEntry>& entries, bool 
     entry.timepost = context.timepost;
     entry.noFail = context.noFail;
     entry.ranked = context.ranked;
+    entry.scoreSaberPositiveModifiers = context.scoreSaberPositiveModifiers;
     entry.difficulties.push_back({context.characteristic.empty() ? "Standard" : context.characteristic,
                                   context.difficulty, context.stars, context.accRating,
                                   context.passRating, context.techRating, context.predictedAcc,
@@ -574,6 +578,8 @@ void VisitJson(const rapidjson::Value& value, const Context& parent, std::vector
         (value.HasMember("score") && value["score"].IsObject());
     if (score) {
         const auto& scoreObject = value.HasMember("score") && value["score"].IsObject() ? value["score"] : value;
+        // A leaderboard's createdAt dates the chart, not the player's score.
+        context.timepost = 0.0;
         UpdateContext(scoreObject, context);
         if (chart && (chart->HasMember("modifiersRating") || chart->HasMember("modifierValues"))) {
             DeriveModifiedStars(*chart, context);
@@ -672,15 +678,70 @@ bool HasDefaultScoreSaberRealm(const rapidjson::Value& value) {
     return true;
 }
 
+const char* ScoreSaberRealmQuery(ScoreSaberRealm realm) {
+    return realm == ScoreSaberRealm::Ppv3 ? "PPv3" : "1";
+}
+
+HttpGetter ScoreSaberRealmGet(const HttpGetter& get, ScoreSaberRealm realm) {
+    return realm == ScoreSaberRealm::Default ? DefaultRealmCompatibleGet(get) : get;
+}
+
+bool HasScoreSaberRealm(const rapidjson::Value& value, ScoreSaberRealm expected, bool allowUnranked = false) {
+    if (expected == ScoreSaberRealm::Default) return HasDefaultScoreSaberRealm(value);
+    if (value.IsArray()) return std::all_of(value.Begin(), value.End(), [&](const auto& row) {
+        return HasScoreSaberRealm(row, expected, allowUnranked);
+    });
+    if (!value.IsObject()) return false;
+    for (const auto* key : {"data", "playerScores", "leaderboards"}) {
+        if (value.HasMember(key)) return value[key].IsArray() && HasScoreSaberRealm(value[key], expected, allowUnranked);
+    }
+    const auto& leaderboard = value.HasMember("leaderboard") ? value["leaderboard"] : value;
+    if (!leaderboard.IsObject() || !leaderboard.HasMember("realm") || !leaderboard["realm"].IsObject()) return false;
+    const auto& realm = leaderboard["realm"];
+    double id = 0.0;
+    if (!ReadNumber(realm, "realmId", id)) return false;
+    if (id == static_cast<int>(expected)) return true;
+    // The PPv3 API includes unrated chart identities from Default, with
+    // zero stars and zero PP, in score history and individual chart lookups.
+    double stars = -1.0, pp = 0.0;
+    std::string status;
+    if (value.HasMember("score") && !ReadNumber(value["score"], "pp", pp)) return false;
+    return allowUnranked && id == 1.0 && ReadNumber(realm, "stars", stars) && stars == 0.0 && pp == 0.0 &&
+        ReadString(realm, "leaderboardStatus", status) && (status == "UNRANKED" || status == "QUALIFIED" || status == "LOVED");
+}
+
 bool ParseScoreSaberEntries(const std::string& body, std::vector<MapEntry>& entries,
-                           std::string& error, PageInfo* info = nullptr) {
+                           std::string& error, PageInfo* info = nullptr,
+                           ScoreSaberRealm realm = ScoreSaberRealm::Default, bool allowUnranked = false) {
     rapidjson::Document document;
     document.Parse(body.c_str());
-    if (!document.HasParseError() && !HasDefaultScoreSaberRealm(document)) {
+    if (!document.HasParseError() && !HasScoreSaberRealm(document, realm, allowUnranked)) {
         error = "ScoreSaber returned a different rating realm; ratings were not used.";
         return false;
     }
     return ParseEntries(body, entries, error, info);
+}
+
+bool ParseScoreSaberPpCurve(const std::string& body, bool positiveModifiers, ScoreSaberPpCurve& result) {
+    rapidjson::Document document;
+    document.Parse(body.c_str());
+    const char* key = positiveModifiers ? "positiveModifierCurve" : "curve";
+    ScoreSaberPpCurve parsed;
+    if (document.HasParseError() || !document.IsObject() || !ReadNumber(document, "maxPP", parsed.maxPp) ||
+        !std::isfinite(parsed.maxPp) || parsed.maxPp <= 0.0 || !document.HasMember(key) || !document[key].IsArray()) return false;
+    const auto points = document[key].GetArray();
+    if (points.Size() < 2) return false;
+    parsed.points.reserve(points.Size());
+    for (const auto& point : points) {
+        if (!point.IsArray() || point.Size() != 2 || !point[0].IsNumber() || !point[1].IsNumber()) return false;
+        const double accuracy = point[0].GetDouble(), multiplier = point[1].GetDouble();
+        if (!std::isfinite(accuracy) || !std::isfinite(multiplier) || accuracy < 0 || accuracy > 1 || multiplier < 0 ||
+            (!parsed.points.empty() && (accuracy >= parsed.points.back().first || multiplier > parsed.points.back().second))) return false;
+        parsed.points.emplace_back(accuracy, multiplier);
+    }
+    std::reverse(parsed.points.begin(), parsed.points.end());
+    result = std::move(parsed);
+    return true;
 }
 
 template<class Entry, class Parser>
@@ -732,29 +793,24 @@ bool FetchAllPages(const std::function<std::string(int)>& urlForPage,
 }
 
 bool ParseAttemptPage(const std::string& body, std::vector<Attempt>& attempts,
-                      std::string& error, PageInfo* page, RatingSystem system) {
+                      std::string& error, PageInfo* page, RatingSystem system,
+                      ScoreSaberRealm scoreSaberRealm = ScoreSaberRealm::Default) {
     // Reuse envelope validation and chart normalization without allowing
     // partial-run scores into the PP/accuracy profile.
     std::vector<MapEntry> unused;
     if (!ParseEntries(body, unused, error, page)) return false;
     rapidjson::Document doc;
     doc.Parse(body.c_str());
+    if (system == RatingSystem::ScoreSaber && !HasScoreSaberRealm(doc, scoreSaberRealm, true)) {
+        error = "ScoreSaber returned a different rating realm; attempt import skipped.";
+        return false;
+    }
     const rapidjson::Value* rows = doc.IsArray() ? &doc : nullptr;
     if (doc.IsObject()) for (const auto* key : {"data", "playerScores"})
         if (doc.HasMember(key) && doc[key].IsArray()) { rows = &doc[key]; break; }
     if (!rows) { error = "Unexpected attempt page format."; return false; }
     for (const auto& row : rows->GetArray()) {
         if (!row.IsObject()) continue;
-        if (system == RatingSystem::ScoreSaber && row.HasMember("leaderboard") && row["leaderboard"].IsObject()) {
-            const auto& leaderboard = row["leaderboard"];
-            if (leaderboard.HasMember("realm") && leaderboard["realm"].IsObject()) {
-                const auto& realm = leaderboard["realm"];
-                if (realm.HasMember("realmId") && realm["realmId"].IsNumber() && realm["realmId"].GetDouble() != 1.0) {
-                    error = "ScoreSaber returned a different rating realm; attempt import skipped.";
-                    return false;
-                }
-            }
-        }
         const auto& result = row.HasMember("score") && row["score"].IsObject() ? row["score"] : row;
         Attempt a;
         a.source = system == RatingSystem::BeatLeader ? "beatleader" : "scoresaber";
@@ -795,6 +851,7 @@ bool ParseAttemptPage(const std::string& body, std::vector<Attempt>& attempts,
         a.stars = chart.ranked ? chart.stars : 0.0;
         a.ratingChecked = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
         if (system == RatingSystem::BeatLeader) a.ratingEpoch = kBeatLeaderAttemptRatingEpoch;
+        else if (scoreSaberRealm == ScoreSaberRealm::Ppv3) a.ratingEpoch = static_cast<int>(scoreSaberRealm);
         if (!a.id.empty() && a.timestamp > 0) attempts.push_back(std::move(a));
     }
     return true;
@@ -812,23 +869,30 @@ void LoadAttempts(const std::string& id, RatingSystem system, ScoreHistory& hist
     const std::string provider = system == RatingSystem::BeatLeader ? "beatleader" : "scoresaber";
     std::string warning;
     if (!ReadAttemptHistory(provider, id, history.attempts, warning)) history.attemptWarning = warning;
+    const auto scoreSaberRealm = history.scoreSaberRealm;
+    const bool beatLeader = system == RatingSystem::BeatLeader;
+    const int ratingEpoch = beatLeader ? kBeatLeaderAttemptRatingEpoch
+        : scoreSaberRealm == ScoreSaberRealm::Ppv3 ? static_cast<int>(scoreSaberRealm) : 0;
     const double now = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
     double since = now - 730.0 * 86400;
-    for (const auto& a : history.attempts) if (a.source == provider) since = std::max(since, a.timestamp - 120.0);
+    for (const auto& a : history.attempts)
+        if (a.source == provider && (beatLeader || a.ratingEpoch == ratingEpoch))
+            since = std::max(since, a.timestamp - 120.0);
     if (history.importAttempts) {
         std::vector<Attempt> fetched;
         warning.clear();
-        const auto compatibleGet = system == RatingSystem::ScoreSaber ? DefaultRealmCompatibleGet(get) : get;
+        const auto compatibleGet = beatLeader ? get : ScoreSaberRealmGet(get, scoreSaberRealm);
         bool complete = FetchPages<Attempt>([&](int page) {
             std::ostringstream url;
             if (system == RatingSystem::BeatLeader)
                 url << "https://api.beatleader.com/player/" << id << "/scoresstats?count=100&sortBy=date&order=desc&time_from="
                     << static_cast<long long>(since) << "&page=" << page;
             else url << "https://scoresaber.com/api/v2/players/" << id
-                     << "/scores?personalBest=all&sort=recent&realmId=1&limit=100&from=" << AttemptUtcDate(since) << "&page=" << page;
+                     << "/scores?personalBest=all&sort=recent&realmId=" << ScoreSaberRealmQuery(scoreSaberRealm)
+                     << "&limit=100&from=" << AttemptUtcDate(since) << "&page=" << page;
             return url.str();
-        }, fetched, warning, [system](const auto& body, auto& entries, auto& error, auto* info) {
-            return ParseAttemptPage(body, entries, error, info, system);
+        }, fetched, warning, [system, scoreSaberRealm](const auto& body, auto& entries, auto& error, auto* info) {
+            return ParseAttemptPage(body, entries, error, info, system, scoreSaberRealm);
         }, compatibleGet, pace, 200);
         if (!complete && warning.find("20,000-record limit") != std::string::npos) {
             complete = true; // Explicit bounded backfill, rather than a network gap.
@@ -849,20 +913,20 @@ void LoadAttempts(const std::string& id, RatingSystem system, ScoreHistory& hist
         } else history.attemptWarning = (system == RatingSystem::BeatLeader ? "BeatLeader" : "ScoreSaber") +
                 std::string(" attempt import unavailable: ") + warning + " Using cached/local evidence.";
     }
-    const int ratingEpoch = system == RatingSystem::BeatLeader ? kBeatLeaderAttemptRatingEpoch : 0;
     ResolveAttemptRatings(history.attempts, history.scores, ratingEpoch);
     // Local charts may have no leaderboard score. Look their ratings up directly,
     // rather than assuming they fall inside the current recommendation band.
     std::unordered_set<std::string> lookedUp;
     int ratingErrors = 0;
-    const auto ratingGet = system == RatingSystem::ScoreSaber ? DefaultRealmCompatibleGet(get) : get;
+    const auto ratingGet = beatLeader ? get : ScoreSaberRealmGet(get, scoreSaberRealm);
     for (const auto& a : history.attempts) {
         const auto lookupKey = system == RatingSystem::BeatLeader ? Lower(a.hash) : AttemptChartKey(a);
         const bool supportedCharacteristic = system == RatingSystem::BeatLeader
             ? IsRecommendationCharacteristic(a.characteristic, system) : a.characteristic == "Standard";
         // BeatLeader's reweight changes the star scale. Positive cached ratings
         // also need refreshing; otherwise old failed runs keep PPv3 stars forever.
-        if ((a.stars > 0 && system != RatingSystem::BeatLeader) || !a.normal || a.practice || !supportedCharacteristic ||
+        if ((a.stars > 0 && !beatLeader && scoreSaberRealm == ScoreSaberRealm::Default && a.ratingEpoch == ratingEpoch) ||
+            !a.normal || a.practice || !supportedCharacteristic ||
             (a.ratingEpoch == ratingEpoch && now - a.ratingChecked < 7.0 * 86400) ||
             (a.outcome != AttemptOutcome::Clear && a.outcome != AttemptOutcome::Fail) || lookedUp.contains(lookupKey)) continue;
         if (lookedUp.size() >= 100) { history.attemptWarning += " Rating lookup limited to 100 queries this refresh."; break; }
@@ -872,12 +936,16 @@ void LoadAttempts(const std::string& id, RatingSystem system, ScoreHistory& hist
             a.difficulty == "Expert" ? 7 : a.difficulty == "ExpertPlus" ? 9 : 0;
         if (system == RatingSystem::ScoreSaber && difficulty == 0) continue;
         const std::string url = system == RatingSystem::BeatLeader ? "https://api.beatleader.com/leaderboards/hash/" + a.hash :
-            "https://scoresaber.com/api/v2/leaderboards/hash/" + a.hash + "/SoloStandard/" + std::to_string(difficulty) + "?realmId=1";
+            "https://scoresaber.com/api/v2/leaderboards/hash/" + a.hash + "/SoloStandard/" +
+                std::to_string(difficulty) + "?realmId=" + ScoreSaberRealmQuery(scoreSaberRealm);
         if (ratingGet(url, body, error)) {
             std::vector<MapEntry> charts;
-            if (system == RatingSystem::ScoreSaber ? ParseScoreSaberEntries(body, charts, error) : ParseEntries(body, charts, error)) {
-                if (system == RatingSystem::BeatLeader) for (auto& run : history.attempts) {
-                    if (Lower(run.hash) == lookupKey) run.stars = 0;
+            if (beatLeader ? ParseEntries(body, charts, error)
+                           : ParseScoreSaberEntries(body, charts, error, nullptr, scoreSaberRealm, true)) {
+                if (beatLeader || scoreSaberRealm == ScoreSaberRealm::Ppv3 || a.ratingEpoch != ratingEpoch) {
+                    for (auto& run : history.attempts) {
+                        if ((beatLeader ? Lower(run.hash) : AttemptChartKey(run)) == lookupKey) run.stars = 0;
+                    }
                 }
                 ResolveAttemptRatings(history.attempts, charts, ratingEpoch);
                 for (auto& run : history.attempts) {
@@ -895,19 +963,22 @@ void LoadAttempts(const std::string& id, RatingSystem system, ScoreHistory& hist
         if (!SaveAttemptHistory(provider, id, history.attempts, merged, warning)) history.attemptWarning += " " + warning;
         else history.attempts = std::move(merged);
     }
-    if (system == RatingSystem::BeatLeader) {
+    {
         size_t stale = 0;
         // Preserve the disk cache for retry, but never fit an obsolete star scale
         // after a failed or bounded lookup. Fresh profile matches were stamped above.
         for (auto& a : history.attempts) {
             if (a.normal && !a.practice && IsRecommendationCharacteristic(a.characteristic, system) &&
-                (a.ratingEpoch != ratingEpoch || now - a.ratingChecked >= 7.0 * 86400) && a.stars > 0) {
+                (a.ratingEpoch != ratingEpoch ||
+                 ((beatLeader || scoreSaberRealm == ScoreSaberRealm::Ppv3) && now - a.ratingChecked >= 7.0 * 86400)) &&
+                a.stars > 0) {
                 a.stars = 0;
                 ++stale;
             }
         }
         if (stale) history.attemptWarning += " Excluded " + std::to_string(stale) +
-            " attempts with outdated BeatLeader ratings until they can be refreshed.";
+            (beatLeader ? " attempts with outdated BeatLeader ratings" : " attempts with outdated ScoreSaber realm ratings") +
+            " until they can be refreshed.";
     }
 }
 
@@ -931,16 +1002,18 @@ std::string EntryKey(const MapEntry& entry) {
 }
 
 double EstimateTargetStars(const std::vector<MapEntry>& scores, RatingSystem system,
-                           double minClearRate, const std::vector<Attempt>& attempts = {}) {
-    const double target = EstimateRecommendationTargetStars(scores, system, minClearRate, attempts);
+                           double minClearRate, const std::vector<Attempt>& attempts = {},
+                           ScoreSaberRealm scoreSaberRealm = ScoreSaberRealm::Default) {
+    const double target = EstimateRecommendationTargetStars(scores, system, minClearRate, attempts, scoreSaberRealm);
     return target > 0.0 ? target : kDefaultTargetStars;
 }
 
 #include "sync_catalog_impl.hpp"
 
 bool LoadScoreHistory(const std::string& id, RatingSystem system, ScoreHistory& history,
-                      std::string& error, const HttpGetter& get = HttpGet, bool pace = true, bool loadAttempts = true) {
-    if (history.loaded && history.playerId == id && history.system == system) return true;
+                      std::string& error, const HttpGetter& get = HttpGet, bool pace = true, bool loadAttempts = true,
+                      ScoreSaberRealm scoreSaberRealm = ScoreSaberRealm::Default) {
+    if (history.loaded && history.playerId == id && history.system == system && history.scoreSaberRealm == scoreSaberRealm) return true;
     const bool importAttempts = history.importAttempts;
     history = {};
     history.importAttempts = importAttempts;
@@ -948,23 +1021,29 @@ bool LoadScoreHistory(const std::string& id, RatingSystem system, ScoreHistory& 
     bool syncComplete = true;
     std::vector<MapEntry> syncScores;
     std::string syncError;
-    if (!FetchPages<MapEntry>([&id, system](int page) {
+    const bool ppv3 = system == RatingSystem::ScoreSaber && scoreSaberRealm == ScoreSaberRealm::Ppv3;
+    if (!FetchPages<MapEntry>([&id, system, ppv3](int page) {
         std::ostringstream url;
         if (system == RatingSystem::BeatLeader) {
             url << "https://api.beatleader.com/player/" << id
                 << "/scores?sortBy=pp&order=desc&count=100&page=" << page;
+        } else if (ppv3) {
+            url << "https://scoresaber.com/api/v2/players/" << id
+                << "/scores?realmId=PPv3&personalBest=true&limit=100&sort=top&page=" << page;
         } else {
             url << "https://scoresaber.com/api/player/" << id
                 << "/scores?limit=100&sort=top&page=" << page;
         }
         return url.str();
     }, scores, error, [&](const std::string& body, std::vector<MapEntry>& rows, std::string& failure, PageInfo* info) {
-        if (!ParseEntries(body, rows, failure, info)) return false;
-        if (syncComplete && !ParseSyncPage(body, system, true, syncScores, syncError, nullptr)) syncComplete = false;
+        if (ppv3 ? !ParseScoreSaberEntries(body, rows, failure, info, scoreSaberRealm, true)
+                 : !ParseEntries(body, rows, failure, info)) return false;
+        if (syncComplete && !ParseSyncPage(body, system, true, syncScores, syncError, nullptr, scoreSaberRealm)) syncComplete = false;
         return true;
     }, get, pace)) return false;
     history.playerId = id;
     history.system = system;
+    history.scoreSaberRealm = scoreSaberRealm;
     history.scores = std::move(scores);
     history.loaded = true;
     history.syncComplete = syncComplete;
@@ -1002,8 +1081,10 @@ bool FetchServiceRecommendations(RatingSystem system, const std::string& id,
                                   const HttpGetter& get = HttpGet, bool pace = true,
                                   bool rankByWeightedGain = false,
                                   bool beatLeaderModifiers = false,
-                                  int replayGracePeriodDays = 0) {
+                                  int replayGracePeriodDays = 0,
+                                  ScoreSaberRealm scoreSaberRealm = ScoreSaberRealm::Default) {
     const bool beatLeader = system == RatingSystem::BeatLeader;
+    const bool ppv3 = system == RatingSystem::ScoreSaber && scoreSaberRealm == ScoreSaberRealm::Ppv3;
     const bool modifiersEnabled = beatLeader && beatLeaderModifiers;
     if (!IsDigits(id)) {
         error = std::string("Enter a numeric ") + (beatLeader ? "BeatLeader" : "ScoreSaber") +
@@ -1012,26 +1093,52 @@ bool FetchServiceRecommendations(RatingSystem system, const std::string& id,
     }
     ScoreHistory localHistory;
     auto& history = cachedHistory ? *cachedHistory : localHistory;
-    if (!LoadScoreHistory(id, system, history, error, get, pace)) return false;
+    if (!LoadScoreHistory(id, system, history, error, get, pace, true, scoreSaberRealm)) return false;
     if (kind == ListKind::Combined) {
         std::vector<MapEntry> notPlayed, toImprove;
-        // Rank and deduplicate each source by raw gain before merging. Trimming
-        // chance-adjusted lists first can discard the best combined candidate.
-        if (!FetchServiceRecommendations(system, id, ListKind::NotPlayed, -1, notPlayed, error,
-              minClearRate, notPlayedRange, &history, get, pace, true, beatLeaderModifiers, replayGracePeriodDays) ||
-            !FetchServiceRecommendations(system, id, ListKind::ToImprove, -1, toImprove, error,
-              minClearRate, nullptr, &history, get, pace, true, beatLeaderModifiers, replayGracePeriodDays)) return false;
+        // PPv3 can stop at the requested number of distinct songs in each raw-gain
+        // list. A lower entry already has that many distinct songs ahead of it.
+        const int sourceLimit = ppv3 ? limit : -1;
+        if (!FetchServiceRecommendations(system, id, ListKind::NotPlayed, sourceLimit, notPlayed, error,
+              minClearRate, notPlayedRange, &history, get, pace, true, beatLeaderModifiers, replayGracePeriodDays, scoreSaberRealm) ||
+            !FetchServiceRecommendations(system, id, ListKind::ToImprove, sourceLimit, toImprove, error,
+              minClearRate, nullptr, &history, get, pace, true, beatLeaderModifiers, replayGracePeriodDays, scoreSaberRealm)) return false;
         result = MergeRecommendations(std::move(notPlayed), std::move(toImprove), limit);
         return true;
     }
-    if (kind == ListKind::ToImprove) {
-        result = SelectRecommendations(history.scores, kind, limit, 0.0, history.scores, system,
+    std::string curveError;
+    ScoreSaberCurveLookup curveLookup;
+    if (ppv3) curveLookup = [&](const MapEntry& entry) -> const ScoreSaberPpCurve* {
+        if (const auto cached = history.scoreSaberCurves.find(entry.leaderboardId); cached != history.scoreSaberCurves.end()) {
+            return &cached->second;
+        }
+        if (!IsDigits(entry.leaderboardId)) {
+            curveError = "ScoreSaber PPv3 chart has no valid leaderboard ID.";
+            return nullptr;
+        }
+        std::string body, message;
+        const std::string url = "https://scoresaber.com/api/v2/realms/2/pp-curve?leaderboardId=" + entry.leaderboardId;
+        if (pace) std::this_thread::sleep_for(std::chrono::milliseconds(90));
+        ScoreSaberPpCurve curve;
+        if (!get(url, body, message) || !ParseScoreSaberPpCurve(body, entry.scoreSaberPositiveModifiers, curve)) {
+            curveError = "Could not load ScoreSaber PPv3 scoring for " + entry.songName + " (" + entry.leaderboardId + ").";
+            if (!message.empty()) curveError += " " + message;
+            return nullptr;
+        }
+        return &history.scoreSaberCurves.emplace(entry.leaderboardId, std::move(curve)).first->second;
+    };
+    const auto select = [&](std::vector<MapEntry> candidates, double targetStars) {
+        result = SelectRecommendations(std::move(candidates), kind, limit, targetStars, history.scores, system,
                                        minClearRate, rankByWeightedGain, history.attempts, beatLeaderModifiers,
-                                       replayGracePeriodDays);
+                                       replayGracePeriodDays, curveLookup);
+        if (!curveError.empty()) { error = std::move(curveError); return false; }
         return true;
+    };
+    if (kind == ListKind::ToImprove) {
+        return select(history.scores, 0.0);
     }
 
-    const double targetStars = EstimateTargetStars(history.scores, system, minClearRate, history.attempts);
+    const double targetStars = EstimateTargetStars(history.scores, system, minClearRate, history.attempts, scoreSaberRealm);
     const StarRange range{std::max(1.0, targetStars - kTargetWindowStars),
                           targetStars + kTargetWindowStars, true};
     if (beatLeader && notPlayedRange) *notPlayedRange = range;
@@ -1043,8 +1150,8 @@ bool FetchServiceRecommendations(RatingSystem system, const std::string& id,
     std::vector<MapEntry> candidates;
     // Compare the entire star band. A raw row count cannot tell us whether
     // enough distinct, clearable songs exist or whether later pages are better.
-    const auto candidateGet = beatLeader ? get : DefaultRealmCompatibleGet(get);
-    if (!FetchPages<MapEntry>([beatLeader, range, modifiersEnabled](int page) {
+    const auto candidateGet = beatLeader ? get : ScoreSaberRealmGet(get, scoreSaberRealm);
+    if (!FetchPages<MapEntry>([beatLeader, range, modifiersEnabled, scoreSaberRealm](int page) {
         std::ostringstream url;
         url.precision(12);
         if (beatLeader) {
@@ -1054,27 +1161,26 @@ bool FetchServiceRecommendations(RatingSystem system, const std::string& id,
             if (!modifiersEnabled) url << "&stars_from=" << range.minStars << "&stars_to=" << range.maxStars;
             url << "&sortBy=stars&order=desc&page=" << page;
         } else {
-            url << "https://scoresaber.com/api/v2/leaderboards?status=RANKED&realmId=1&limit=100"
+            url << "https://scoresaber.com/api/v2/leaderboards?status=RANKED&realmId=" << ScoreSaberRealmQuery(scoreSaberRealm) << "&limit=100"
                 << "&minStars=" << range.minStars << "&maxStars=" << range.maxStars
                 << "&sortBy=stars&sortDirection=desc&page=" << page;
         }
         return url.str();
-    }, candidates, error, [beatLeader](const auto& body, auto& entries, auto& error, auto* info) {
-        return beatLeader ? ParseEntries(body, entries, error, info) : ParseScoreSaberEntries(body, entries, error, info);
+    }, candidates, error, [beatLeader, scoreSaberRealm](const auto& body, auto& entries, auto& error, auto* info) {
+        return beatLeader ? ParseEntries(body, entries, error, info)
+            : ParseScoreSaberEntries(body, entries, error, info, scoreSaberRealm);
     }, candidateGet, pace)) return false;
 
     if (!modifiersEnabled) FilterToTargetWindow(candidates, targetStars, system);
     candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
         [&playedKeys](const MapEntry& entry) { return playedKeys.contains(EntryKey(entry)); }), candidates.end());
-    result = SelectRecommendations(std::move(candidates), kind, limit, targetStars,
-                                   history.scores, system, minClearRate, rankByWeightedGain, history.attempts,
-                                   beatLeaderModifiers, replayGracePeriodDays);
-    return true;
+    return select(std::move(candidates), targetStars);
 }
 
 #include "clan_api_impl.hpp"
 #include "accsaber_api_impl.hpp"
 #include "sync_api_impl.hpp"
+#include "scoresaber_native_impl.hpp"
 
 } // namespace
 
@@ -1171,17 +1277,29 @@ bool FetchRecommendations(const std::string& service,
                           StarRange* beatLeaderNotPlayedRange,
                           ScoreHistory* history,
                           bool beatLeaderModifiers,
-                          int replayGracePeriodDays) {
-    if (Lower(service) == "accsaber") {
+                          int replayGracePeriodDays,
+                          ScoreSaberRealm scoreSaberRealm,
+                          bool scoreSaberNativePrediction) {
+    const auto provider = Lower(service);
+    if (provider == "accsaber") {
         ScoreHistory local;
         return FetchAccSaberRecommendations(playerId, "overall", kind, limit, minClearRate,
                                             history ? *history : local, entries, error, replayGracePeriodDays);
     }
-    if (Lower(service) != "scoresaber" && Lower(service) != "beatleader") { error = "Unknown recommendation service."; return false; }
-    const auto system = Lower(service) == "scoresaber" ? RatingSystem::ScoreSaber : RatingSystem::BeatLeader;
+    if (provider != "scoresaber" && provider != "beatleader") { error = "Unknown recommendation service."; return false; }
+    const auto system = provider == "scoresaber" ? RatingSystem::ScoreSaber : RatingSystem::BeatLeader;
+    if (system == RatingSystem::ScoreSaber && UsesScoreSaberNativePrediction(scoreSaberRealm, scoreSaberNativePrediction)) {
+        ScoreHistory local;
+        return FetchScoreSaberNative(playerId, kind, limit, entries, error, history ? *history : local,
+                                    replayGracePeriodDays, scoreSaberRealm);
+    }
+    if (history && history->scoreSaberNativeLists) {
+        history->scoreSaberNativeLists.reset();
+        history->attemptWarning.clear();
+    }
     return FetchServiceRecommendations(system, playerId, kind, limit, entries, error, minClearRate,
                                        beatLeaderNotPlayedRange, history, HttpGet, true, false, beatLeaderModifiers,
-                                       replayGracePeriodDays);
+                                       replayGracePeriodDays, scoreSaberRealm);
 }
 
 } // namespace rankedpractice

@@ -7,6 +7,8 @@ public class PluginConfig
 {
     public virtual string BeatLeaderPlayerId { get; set; } = "";
     public virtual string ScoreSaberPlayerId { get; set; } = "";
+    public virtual int ScoreSaberRealm { get; set; } = 2;
+    public virtual bool ScoreSaberNativePrediction { get; set; } = true;
     public virtual string BeatLeaderPlayerName { get; set; } = "";
     public virtual string ScoreSaberPlayerName { get; set; } = "";
     public virtual string AccSaberPlayerId { get; set; } = "";
@@ -33,10 +35,23 @@ public class PluginConfig
     public virtual bool LegacyClanPlaylists { get; set; }
     public virtual bool ClanPlaylistAllClans { get; set; }
 
+    internal bool UsesScoreSaberNative => NormalizeScoreSaberRealm(ScoreSaberRealm) == 2 && ScoreSaberNativePrediction;
+    internal bool HasPersonalPlaylists => EnableBeatLeader || EnableScoreSaber || EnableAccSaber;
+    internal bool ShowsTrackLimit => HasPersonalPlaylists || EnableClanPlaylist;
+    internal bool ShowsClearRate => EnableBeatLeader || EnableClanPlaylist || EnableAccSaber ||
+        (EnableScoreSaber && !UsesScoreSaberNative);
+    internal bool ShowsAttemptHistory => ShowsClearRate ||
+        (EnableScoreSaber && UsesScoreSaberNative && NormalizeReplayGracePeriodDays(ReplayGracePeriodDays) > 0);
+    internal bool ShowsBeatLeaderModifiers => EnableBeatLeader || EnableClanPlaylist;
+    internal bool ShowsScoreSaberRealm => EnableScoreSaber || EnableSyncPlaylist;
+    internal bool ShowsScoreSaberNative => EnableScoreSaber && NormalizeScoreSaberRealm(ScoreSaberRealm) == 2;
+
     public JObject CaptureRefresh() => new()
     {
         ["command"] = "refresh", ["beatLeaderPlayerId"] = BeatLeaderPlayerId,
         ["scoreSaberPlayerId"] = ScoreSaberPlayerId,
+        ["scoreSaberRealm"] = NormalizeScoreSaberRealm(ScoreSaberRealm),
+        ["scoreSaberNativePrediction"] = ScoreSaberNativePrediction,
         ["accSaberPlayerId"] = AccSaberPlayerId, ["accSaberCategory"] = NormalizeAccSaberCategory(AccSaberCategory),
         ["enableAccSaber"] = EnableAccSaber, ["requiredSyncScoreboards"] = NormalizeRequiredSyncScoreboards(RequiredSyncScoreboards),
         ["limit"] = Math.Max(1, Math.Min(100, MaxTracksPerPlaylist)),
@@ -57,4 +72,5 @@ public class PluginConfig
     }
 
     public static int NormalizeReplayGracePeriodDays(int value) => Math.Max(0, Math.Min(7, value));
+    public static int NormalizeScoreSaberRealm(int value) => value == 2 ? 2 : 1;
 }

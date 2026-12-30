@@ -18,6 +18,7 @@ class RefreshRun {
     std::atomic<bool> filesChanged{false};
     std::mutex diagnosticsMutex;
     std::vector<std::string> events, failures;
+    std::string scoreSaberNativeNotice;
     void Log(const std::string &text) {
         {
             std::lock_guard lock(diagnosticsMutex);
@@ -65,6 +66,8 @@ class RefreshRun {
                << "; AccSaber=" << settings.enableAccSaber << "; clans=" << settings.enableClanPlaylist
                << "; Sync=" << settings.enableSyncPlaylist << "\n"
                << "Required Sync Scoreboards: " << settings.requiredSyncScoreboards
+               << "; ScoreSaber realm: " << (settings.scoreSaberRealm == ScoreSaberRealm::Ppv3 ? "PPv3" : "Main (Default)")
+               << "; ScoreSaber prediction: " << (settings.UsesScoreSaberNative() ? "Native" : "RankedTools")
                << "; AccSaber category: " << settings.accSaberCategory << "; separate tracks=" << settings.separateNewAndRepeatTracks
                << "; import attempts=" << settings.importAttempts << "; limit=" << settings.limit
                << "; minimum clear rate=" << settings.minClearRate << "\n\nRefresh events:\n";
@@ -118,7 +121,9 @@ class RefreshRun {
     bool RefreshPlaylist(const std::string &service, const std::string &playerId, int limit, double minClearRate,
                          bool separateNewAndRepeatTracks, int replayGracePeriodDays,
                          ScoreHistory &history, StarRange *beatLeaderNotPlayedRange = nullptr,
-                         bool beatLeaderModifiers = false) {
+                         bool beatLeaderModifiers = false,
+                         ScoreSaberRealm scoreSaberRealm = ScoreSaberRealm::Default,
+                         bool scoreSaberNativePrediction = false) {
         if (playerId.empty()) {
             PublishAbilityPreview(service, {}, "Enter a player ID in RankedTools settings.");
             return Fail(service + " is enabled, but its player ID is empty.");
@@ -130,13 +135,20 @@ class RefreshRun {
         for (size_t i = 0; i < kinds.size(); ++i) {
             const bool fetched = FetchRecommendations(service, playerId, kinds[i], limit, playlists[i], error,
                                                       minClearRate, beatLeaderNotPlayedRange, &history, beatLeaderModifiers,
-                                                      replayGracePeriodDays);
-            if (i == 0)
-                PublishAbilityPreview(service, history.scores,
-                                      history.loaded ? "" : "Profile could not be loaded: " + error);
+                                                      replayGracePeriodDays, scoreSaberRealm, scoreSaberNativePrediction);
+            if (i == 0) {
+                if (scoreSaberNativePrediction)
+                    PublishAbilityPreview(service, {}, "ScoreSaber Native uses ScoreSaber's forecasts. Turn off Native PP Prediction to view the RankedTools trend.");
+                else PublishAbilityPreview(service, history.scores, history.loaded ? "" : "Profile could not be loaded: " + error);
+            }
             if (!fetched) {
+                if (scoreSaberNativePrediction && observer.playlistError) observer.playlistError(service, error);
                 return Fail(PlaylistTitle(service, kinds[i]) + " failed: " + error);
             }
+        }
+        if (scoreSaberNativePrediction && !history.attemptWarning.empty()) {
+            scoreSaberNativeNotice += "\n" + history.attemptWarning;
+            history.attemptWarning.clear();
         }
         std::vector<std::string> expected;
         for (size_t i = 0; i < kinds.size(); ++i) {
@@ -146,8 +158,12 @@ class RefreshRun {
             filesChanged.store(true);
             expected.push_back(PlaylistFileName(service, kinds[i]));
             PublishRecommendationPreview(service, kinds[i], playlists[i]);
-            SetStatus(PlaylistTitle(service, kinds[i]) + " updated with " + std::to_string(playlists[i].size()) +
-                      " songs.");
+            const auto title = PlaylistTitle(service, kinds[i]);
+            if (scoreSaberNativePrediction && playlists[i].empty()) {
+                const auto message = title + " has no available ScoreSaber Native suggestions.";
+                scoreSaberNativeNotice += "\n" + message;
+                SetStatus(message);
+            } else SetStatus(title + " updated with " + std::to_string(playlists[i].size()) + " songs.");
         }
         if (!PruneLeaderboardPlaylists(service, expected, error)) {
             return Fail(service + " playlists were saved, but cleanup failed: " + error);
@@ -321,7 +337,7 @@ class RefreshRun {
                 return timed("ScoreSaber", [&] {
                     return RefreshPlaylist("ScoreSaber", settings.scoreSaberPlayerId, limit, minClearRate,
                                            settings.separateNewAndRepeatTracks, settings.replayGracePeriodDays,
-                                           scoreSaberHistory);
+                                           scoreSaberHistory, nullptr, false, settings.scoreSaberRealm, settings.UsesScoreSaberNative());
                 });
             };
         }
@@ -342,7 +358,8 @@ class RefreshRun {
                 std::vector<MapEntry> entries;
                 std::string error;
                 const std::vector<SyncAccount> accounts{{"BeatLeader", settings.beatLeaderPlayerId, &beatLeaderHistory},
-                    {"ScoreSaber", settings.scoreSaberPlayerId, &scoreSaberHistory}, {"AccSaber", settings.accSaberPlayerId, &accSaberHistory}};
+                    {"ScoreSaber", settings.scoreSaberPlayerId, &scoreSaberHistory, settings.scoreSaberRealm},
+                    {"AccSaber", settings.accSaberPlayerId, &accSaberHistory}};
                 if (!FetchSyncPlaylist(accounts, settings.requiredSyncScoreboards, entries, error) ||
                     !WritePlaylist("Sync", ListKind::Sync, entries, error)) {
                     if (observer.syncError) observer.syncError(error);
@@ -361,7 +378,7 @@ class RefreshRun {
         if (!attempted && allSucceeded)
             SetStatus("Enable at least one playlist type in Mod Settings before refreshing.");
         else if (allSucceeded) {
-            std::string warning = clanIconWarnings;
+            std::string warning = clanIconWarnings + scoreSaberNativeNotice;
             for (const auto *history : {&beatLeaderHistory, &scoreSaberHistory, &accSaberHistory}) {
                 if (!history->attemptWarning.empty()) {
                     Log("Attempt history: " + history->attemptWarning);

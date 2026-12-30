@@ -31,7 +31,7 @@ internal sealed class RecommendationsHost : ObservableHost, IDisposable
     [UIValue("show-ability")] public bool ShowAbility => showAbility;
     [UIValue("has-chart")] public bool HasChart => showAbility && texture!=null;
     [UIValue("details")] public string Details => showAbility?AbilityDetails():SongDetails();
-    [UIValue("chart-notes")] public string ChartNotes => "Gray dots show raw PP or AP from your best scores. Older scores are dimmer. The cyan trend gives more weight to nearby ratings and recent scores. Gold marks its high point. Shading marks the area outside your played range.";
+    [UIValue("chart-notes")] public string ChartNotes => "Gray dots show raw PP or AP from your best scores. Older scores are dimmer. The cyan trend informs personal recommendations. Gold marks its high point. Shading marks the area outside your played range.";
     public void Open() { Changed(); if(!session.Busy)Refresh(); }
     [UIAction("back")] private void Back() => Close?.Invoke();
     [UIAction("refresh")] private async void Refresh() { try { await session.Refresh(); } catch(Exception e) { if(!disposed)session.Report(e.Message); } }
@@ -84,11 +84,15 @@ internal sealed class RecommendationsHost : ObservableHost, IDisposable
     private string SongDetails()
     {
         var list=List; if(list==null)return "Enable a leaderboard, clan or Sync playlist in Mod Settings, then refresh.";
-        var acc=list.Value<string>("service")=="AccSaber"; var unit=acc?"AP":"PP";
+        var service=list.Value<string>("service");
+        var acc=service=="AccSaber"; var unit=acc?"AP":"PP";
+        var native=service=="ScoreSaber" &&
+            (session.Snapshot.Value<bool?>("scoreSaberNativePrediction") ?? session.Config.UsesScoreSaberNative);
         var text=new StringBuilder(); text.AppendLine(list.Value<string>("title")); text.AppendLine(list.Value<string>("note"));
+        if(native)text.AppendLine("Source: ScoreSaber Native");
         var error=list.Value<string>("error"); if(!string.IsNullOrEmpty(error))return text+"Previous playlist preserved. "+error;
         if(list.Value<bool?>("ready")!=true)return text+"Waiting for recommendations...";
-        var song=Song; if(song==null)return text+"No eligible songs found for this playlist.";
+        var song=Song; if(song==null)return text+(native?"No available ScoreSaber suggestions for this playlist.":"No eligible songs found for this playlist.");
         var difficulty=song["difficulties"]?.First;
         text.AppendLine("Song "+(Math.Min(songIndex,Entries.Count-1)+1)+" of "+Entries.Count);
         text.AppendLine(song.Value<string>("songName"));
@@ -108,6 +112,12 @@ internal sealed class RecommendationsHost : ObservableHost, IDisposable
         if(acc) { var category=song.Value<string>("categoryCode")??"overall"; var index=Array.IndexOf(PluginConfig.AccSaberCategories,category); text.AppendLine("Category: "+PluginConfig.AccSaberCategoryLabels[Math.Max(0,index)]); }
         text.AppendLine("Predicted accuracy: "+F(song.Value<double>("predictedAccuracy")*100)+"%");
         text.AppendLine("Predicted score: "+F(song.Value<double>("predictedPp"))+" "+unit);
+        if(native)
+        {
+            if(song.Value<bool>("isImprovement"))text.AppendLine("Current score: "+F(song.Value<double>("currentPp"))+" PP");
+            text.Append("Estimated profile PP gain: +"+F(song.Value<double>("weightedPpGain"),2));
+            return text.ToString();
+        }
         var minClearRate=session.Snapshot.Value<int?>("minClearRate")??PluginConfig.NormalizeClearRate(session.Config.MinClearRate);
         if(list.Value<bool?>("clan")==true || list.Value<int>("kind")!=1)
             text.AppendLine("Min Clear Rate: "+minClearRate+"%");

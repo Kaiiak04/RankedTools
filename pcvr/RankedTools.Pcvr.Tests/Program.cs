@@ -24,6 +24,43 @@ static class Program
         Check(RefreshStatusText.Summary("Updated.\r\nWarning")=="Updated.","CRLF refresh messages");
         Check(RefreshStatusText.Summary("")=="" && RefreshStatusText.Summary("Loading")=="Loading","empty and single-line refresh messages");
         var config=new PluginConfig(); var captured=config.CaptureRefresh();
+        Check(captured.Value<int>("scoreSaberRealm") == 2 && captured.Value<bool>("scoreSaberNativePrediction"),
+            "ScoreSaber Native and PPv3 are the defaults");
+        config.EnableBeatLeader = config.EnableClanPlaylist = false;
+        Check(config.UsesScoreSaberNative && config.HasPersonalPlaylists && config.ShowsTrackLimit &&
+            config.ShowsScoreSaberNative && config.ShowsScoreSaberRealm && config.ShowsAttemptHistory &&
+            !config.ShowsClearRate && !config.ShowsBeatLeaderModifiers, "ScoreSaber-only Native controls");
+        config.ReplayGracePeriodDays = 0;
+        Check(config.HasPersonalPlaylists && !config.ShowsAttemptHistory, "Grace stays selectable when off");
+        config.ScoreSaberRealm = 1;
+        Check(!config.UsesScoreSaberNative && !config.ShowsScoreSaberNative && config.ShowsClearRate && config.ShowsAttemptHistory &&
+            config.CaptureRefresh().Value<bool>("scoreSaberNativePrediction"), "Main uses the local model and keeps the PPv3 preference");
+        config.ScoreSaberRealm = 2;
+        Check(config.UsesScoreSaberNative && config.ShowsScoreSaberNative && !config.ShowsClearRate, "PPv3 restores Native");
+        config.ScoreSaberNativePrediction = false;
+        Check(config.ShowsScoreSaberNative && !config.UsesScoreSaberNative && config.ShowsClearRate, "PPv3 local controls");
+        config.ScoreSaberRealm = 1;
+        Check(config.CaptureRefresh().Value<int>("scoreSaberRealm") == 1 &&
+            !config.CaptureRefresh().Value<bool>("scoreSaberNativePrediction") &&
+            captured.Value<bool>("scoreSaberNativePrediction"), "ScoreSaber realm and prediction mode reach the frozen refresh snapshot");
+        config.ScoreSaberRealm = 2;
+        Check(!config.UsesScoreSaberNative, "PPv3 also remembers a preference for the local model");
+        config.ScoreSaberNativePrediction = true;
+        config.EnableAccSaber = true;
+        Check(config.ShowsClearRate && !config.ShowsBeatLeaderModifiers, "AccSaber and ScoreSaber Native controls");
+        config.EnableAccSaber = false;
+        config.EnableBeatLeader = true;
+        Check(config.ShowsClearRate && config.ShowsBeatLeaderModifiers, "BeatLeader and ScoreSaber Native controls");
+        config.EnableBeatLeader = config.EnableScoreSaber = false;
+        config.EnableClanPlaylist = true;
+        Check(!config.HasPersonalPlaylists && config.ShowsTrackLimit && config.ShowsClearRate &&
+            config.ShowsBeatLeaderModifiers && !config.ShowsScoreSaberRealm, "clan-only controls");
+        config.EnableClanPlaylist = false;
+        config.EnableSyncPlaylist = true;
+        Check(config.ShowsScoreSaberRealm && !config.ShowsScoreSaberNative && !config.HasPersonalPlaylists &&
+            !config.ShowsTrackLimit && !config.ShowsClearRate && !config.ShowsAttemptHistory, "Sync-only controls");
+        config.ScoreSaberRealm = int.MaxValue;
+        Check(config.CaptureRefresh().Value<int>("scoreSaberRealm") == 1, "invalid ScoreSaber realm falls back to Main");
         Check(!captured.Value<bool>("enableAccSaber") && captured.Value<string>("accSaberCategory")=="overall" && captured.Value<int>("requiredSyncScoreboards")==2,"AccSaber and Sync defaults");
         config.AccSaberPlayerId="76561198000000001"; config.EnableAccSaber=true; config.AccSaberCategory="tech_acc"; config.RequiredSyncScoreboards=3;
         var accSnapshot=config.CaptureRefresh();
@@ -132,7 +169,7 @@ static class Program
         foreach(var factory in new[]{("ScrollViewTag","BSMLScrollViewContent"),("TextTag","BSMLText")})
             Check(bsml.MainModule.Types.Single(t=>t.Name==factory.Item1).Methods.Single(m=>m.Name=="CreateObject").Body.Instructions
                 .Any(i=>i.OpCode.Code==Mono.Cecil.Cil.Code.Ldstr && (string)i.Operand==factory.Item2),"viewport layout adapter matches pinned "+factory.Item1);
-        var imageFactories=bsml.MainModule.Types.Where(t=>t.Name is "ImageTag" or "RawImageTag")
+        var componentFactories=bsml.MainModule.Types.Where(t=>t.Name is "ImageTag" or "RawImageTag" or "DropdownListSettingTag")
             .ToDictionary(t=>t.Methods.Single(m=>m.Name=="get_Aliases").Body.Instructions
                 .Where(i=>i.OpCode.Code==Mono.Cecil.Cil.Code.Ldstr).Select(i=>(string)i.Operand).First(),
                 t=>t.Methods.Single(m=>m.Name=="CreateObject").Body.Instructions
@@ -183,14 +220,38 @@ static class Program
             foreach(var field in host.Fields.Where(f=>Binding(f.CustomAttributes,"UIComponent")!=null))
             {
                 var element=xml.Descendants().Single(e=>(string?)e.Attribute("id")==Binding(field.CustomAttributes,"UIComponent"));
-                if(imageFactories.TryGetValue(element.Name.LocalName,out var createdTypes))
-                    Check(createdTypes.Contains(field.FieldType.FullName),name+" image binding "+field.Name+" must match the component created by the pinned BSML tag");
+                if(componentFactories.TryGetValue(element.Name.LocalName,out var createdTypes))
+                    Check(createdTypes.Contains(field.FieldType.FullName),name+" binding "+field.Name+" must match the component created by the pinned BSML tag");
             }
             if(name=="Settings")
             {
                 var query=xml.Descendants("string-setting").Single(e=>(string?)e.Attribute("value")=="search-input");
                 Check((bool?)query.Attribute("apply-on-change")==true,"account query must reach the host before Find is clicked");
                 Check((bool?)query.Attribute("bind-value")==true,"account query must reflect clear/cancel and account-picker changes");
+                XElement Setting(string id) => xml.Descendants().Single(e => (string?)e.Attribute("value") == id);
+                var enableSwitches = new[] { "enable-beatleader", "enable-scoresaber", "enable-accsaber", "enable-clans", "enable-sync" };
+                foreach (var id in enableSwitches)
+                    Check(Setting(id).Attribute("active") == null, id + " stays accessible");
+                foreach (var id in enableSwitches.Concat(new[] { "scoresaber-realm", "scoresaber-native-prediction", "replay-grace-period" }))
+                    Check((bool?)Setting(id).Attribute("apply-on-change") == true, id + " updates visibility without closing settings");
+                Check((string?)Setting("scoresaber-native-prediction").Attribute("active") == "~show-scoresaber-native",
+                    "Native actually hides in Main");
+                foreach (var id in new[] { "scoresaber-realm", "accsaber-category" })
+                {
+                    var dropdown = Setting(id);
+                    Check(dropdown.Attribute("active") == null &&
+                        host.Fields.Any(f => Binding(f.CustomAttributes, "UIComponent") == (string?)dropdown.Attribute("id") &&
+                            f.FieldType.FullName == "UnityEngine.UI.LayoutElement"),
+                        id + " binds visibility to the row that contains the label and picker");
+                }
+                Check((string?)Setting("legacy-clans").Attribute("active") == "~enable-clans" &&
+                    (string?)Setting("all-clans").Attribute("active") == "~enable-clans" &&
+                    (string?)Setting("legacy-clans").Attribute("text") == "Rank Clan Maps by PP Gap",
+                    "clan controls hide and the renamed switch keeps its binding");
+                Check(XNode.DocumentOrderComparer.Compare(Setting("all-clans"), Setting("enable-sync")) < 0 &&
+                    Setting("enable-sync").NextNode == Setting("required-sync-scoreboards") &&
+                    (string?)Setting("required-sync-scoreboards").Attribute("active") == "~enable-sync",
+                    "Sync controls are grouped after the clan settings");
             }
         }
     }

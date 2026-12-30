@@ -1,13 +1,31 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <optional>
+#include <utility>
 #include <vector>
 #include "attempt_history.hpp"
 
 namespace rankedpractice {
+
+enum class ScoreSaberRealm { Default = 1, Ppv3 = 2 };
+
+constexpr ScoreSaberRealm NormalizeScoreSaberRealm(int value) {
+    return value == static_cast<int>(ScoreSaberRealm::Ppv3) ? ScoreSaberRealm::Ppv3 : ScoreSaberRealm::Default;
+}
+
+constexpr bool UsesScoreSaberNativePrediction(ScoreSaberRealm realm, bool preferred) {
+    return realm == ScoreSaberRealm::Ppv3 && preferred;
+}
+
+struct ScoreSaberPpCurve {
+    double maxPp{0.0};
+    std::vector<std::pair<double, double>> points;
+    double PpAt(double accuracy) const;
+};
 
 enum class BeatLeaderSpeed { Normal, SlowerSong, FasterSong, SuperFastSong };
 
@@ -117,7 +135,10 @@ struct MapEntry {
     double maxScore{0.0}, scoreNoMods{0.0};
     std::string recommendedModifier;
     double beatLeaderScoringMultiplier{1.0};
+    bool scoreSaberPositiveModifiers{false};
 };
+
+using ScoreSaberCurveLookup = std::function<const ScoreSaberPpCurve*(const MapEntry&)>;
 
 enum class ListKind { NotPlayed, ToImprove, Combined, Sync };
 enum class RatingSystem { ScoreSaber, BeatLeader, AccSaber };
@@ -138,13 +159,17 @@ std::vector<MapEntry> SelectRecommendations(std::vector<MapEntry> entries,
                                             bool rankByWeightedGain = false,
                                             const std::vector<Attempt>& attempts = {},
                                             bool beatLeaderModifiers = false,
-                                            int replayGracePeriodDays = 0);
+                                            int replayGracePeriodDays = 0,
+                                            const ScoreSaberCurveLookup& scoreSaberCurve = {});
 double EstimateRecommendationTargetStars(const std::vector<MapEntry>& profileScores,
                                          RatingSystem system,
                                          double minClearRate = 0.50,
-                                         const std::vector<Attempt>& attempts = {});
+                                         const std::vector<Attempt>& attempts = {},
+                                         ScoreSaberRealm scoreSaberRealm = ScoreSaberRealm::Default);
 void ResolveAttemptRatings(std::vector<Attempt>& attempts, const std::vector<MapEntry>& charts,
                            int ratingEpoch = 0);
+void FilterRecentRecommendations(std::vector<MapEntry>& entries, const std::vector<MapEntry>& scores,
+                                 const std::vector<Attempt>& attempts, int replayGracePeriodDays);
 std::vector<MapEntry> MergeRecommendations(std::vector<MapEntry> notPlayed,
                                            std::vector<MapEntry> toImprove,
                                            int limit);

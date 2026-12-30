@@ -1,6 +1,8 @@
 # Personal accuracy models
 
-BeatLeader, ScoreSaber and AccSaber use a sigmoid with a **30-day exponential age-decay time constant** for personal accuracy predictions. The shared forecast also feeds target-star estimates and BeatLeader clan performance projections. Parameters are fixed to the model evaluated in the recommendation studies.
+These are the RankedTools forecasting models. ScoreSaber Native obtains its predictions and profile gains from ScoreSaber's Suggestions API.
+
+BeatLeader, ScoreSaber and AccSaber use a sigmoid with a **30-day exponential age-decay time constant** for the accuracy forecast. This supplies personal estimates when points history is sparse or outside the supported rating range, and BeatLeader uses it for clan performance projections. Parameters are fixed to the model evaluated in the recommendation studies.
 
 An observation aged `a` days receives weight `exp(-a / 30)`. Each additional 30 days multiplies its weight by about 0.368; the half-life is about 20.8 days. This is a time constant, not a history cutoff. Missing dates retain weight 0.65; future dates are treated as age zero.
 
@@ -16,4 +18,10 @@ Quest and PCVR use the same C++ implementation and provider selection. Regressio
 
 ## Points chart
 
-The in-game chart uses posted raw PP or AP from the same eligible best scores. Its trend takes a local average with the same 30-day age weighting and a Gaussian rating bandwidth of 0.75 stars or complexity. It stops at the observed rating range and marks its highest sampled value. A history with one distinct rating shows score dots. Recommendations use the accuracy model and profile-gain simulation described above.
+The in-game chart uses posted raw PP or AP from the same eligible best scores. Its trend takes a local average with the same 30-day age weighting and a Gaussian rating bandwidth of 0.75 stars or complexity. It stops at the observed rating range and marks its highest sampled value. A history with one distinct rating shows score dots.
+
+Personal playlists forecast raw points from samples of this trend. BeatLeader and ScoreSaber also use it, together with estimated clear chance and weighted profile gain, to choose their unplayed search range. AccSaber uses separate trends for each category. Beyond the observed range, the nearest endpoint fades into the score predicted by the accuracy model over one bandwidth. Sparse profiles with a single rating use the accuracy forecast.
+
+The selected chart's scoring rule converts the points forecast into an equivalent accuracy within the forecast's 55–99.9% accuracy range. The forecast is capped at the upper end and skipped when the points fall below what the chart pays at the lower end. AccSaber rounds down to a whole score and applies its existing best-score replacement rule. BeatLeader can still evaluate eligible speeds and scoring modifiers when enabled. Personal playlists rank by estimated weighted gain with the configured clear-rate threshold and replay grace period.
+
+ScoreSaber fits its profile using the selected realm's stars, posted accuracies and raw PP. Main uses the Default realm's shared accuracy curve. PPv3 uses the leaderboard-specific curve and maximum PP from ScoreSaber for the displayed accuracy and score forecast. The PPv3 star search uses observed PP from that realm to choose a band.

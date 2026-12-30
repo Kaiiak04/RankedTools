@@ -25,6 +25,31 @@ struct RefreshSettings {
     bool legacyClanPlaylists{false};
     bool allClans{false};
     bool beatLeaderModifiers{false};
+    ScoreSaberRealm scoreSaberRealm{ScoreSaberRealm::Ppv3};
+    bool scoreSaberNativePrediction{true};
+
+    bool UsesScoreSaberNative() const {
+        return UsesScoreSaberNativePrediction(scoreSaberRealm, scoreSaberNativePrediction);
+    }
 };
+
+struct SettingsVisibility {
+    bool personalPlaylists, tracks, minClearRate, attemptHistory;
+    bool beatLeaderModifiers, scoreSaberRealm, scoreSaberNative;
+};
+
+inline SettingsVisibility VisibleSettings(const RefreshSettings& settings) {
+    const bool personal = settings.enableBeatLeader || settings.enableScoreSaber || settings.enableAccSaber;
+    const bool native = settings.enableScoreSaber && settings.UsesScoreSaberNative();
+    const bool local = settings.enableBeatLeader || settings.enableClanPlaylist || settings.enableAccSaber ||
+        (settings.enableScoreSaber && !native);
+    return {
+        personal, personal || settings.enableClanPlaylist, local,
+        local || (native && settings.replayGracePeriodDays > 0),
+        settings.enableBeatLeader || settings.enableClanPlaylist,
+        settings.enableScoreSaber || settings.enableSyncPlaylist,
+        settings.enableScoreSaber && settings.scoreSaberRealm == ScoreSaberRealm::Ppv3
+    };
+}
 
 } // namespace rankedpractice

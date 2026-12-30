@@ -8,26 +8,32 @@
       <text text="~accsaber-account" font-size="3.2" rich-text="false" word-wrapping="true" />
       <button text="Choose AccSaber account" on-click="choose-accsaber" pref-width="90" pref-height="7" horizontal-fit="Unconstrained" vertical-fit="Unconstrained" font-size="3" min-width="90" min-height="7" flexible-width="0" flexible-height="0" />
       <button text="Show / hide IDs" on-click="toggle-ids" pref-width="90" pref-height="7" horizontal-fit="Unconstrained" vertical-fit="Unconstrained" font-size="3" min-width="90" min-height="7" flexible-width="0" flexible-height="0" />
-      <increment-setting text="Tracks per playlist" value="track-limit" min="1" max="100" increment="1" integer-only="true" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <slider-setting text="Min Clear Rate" value="clear-rate" min="0" max="95" increment="5" integer-only="true" formatter="clear-rate-format" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <text text="Min Clear Rate applies to unplayed charts, BeatLeader modifier replays that raise stars, and personalized clan picks. At 0%, clear-rate filtering and chance adjustment are disabled, and legacy clans remove their star cap." font-size="3.2" rich-text="false" word-wrapping="true" />
-      <slider-setting text="Replay Grace Period" value="replay-grace-period" min="0" max="7" increment="1" integer-only="true" formatter="replay-grace-period-format" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <text text="On refresh, hide recently failed charts and recently cleared replays from personal playlists." font-size="3.2" rich-text="false" word-wrapping="true" />
-      <toggle-setting text="Separate New and Repeat Tracks" value="separate-new-and-repeat-tracks" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <toggle-setting text="Record local attempts" value="record-attempts" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <text text="Use your own player IDs when recording attempts. Turn recording off when inspecting someone else's profile." font-size="3.2" rich-text="false" word-wrapping="true" />
-      <toggle-setting text="Import attempt history" value="import-attempts" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <toggle-setting text="Create BeatLeader playlists" value="enable-beatleader" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <toggle-setting text="BeatLeader Modifiers" value="beatleader-modifiers" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <toggle-setting text="Create ScoreSaber playlists" value="enable-scoresaber" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <toggle-setting text="Create AccSaber playlists" value="enable-accsaber" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <dropdown-list-setting text="AccSaber Category" value="accsaber-category" choices="accsaber-categories" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <toggle-setting text="Create BeatLeader clan playlist" value="enable-clans" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <toggle-setting text="Create Sync playlist" value="enable-sync" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <increment-setting text="Required Sync Scoreboards" value="required-sync-scoreboards" min="2" max="~sync-scoreboard-maximum" increment="1" integer-only="true" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <toggle-setting text="Legacy Clan Playlists" value="legacy-clans" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <toggle-setting text="Include all clans" value="all-clans" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
-      <text text="Only your primary clan receives actual contributions. Secondary-clan playlists show what-if estimates. Refresh recommendations to apply settings." font-size="3.2" rich-text="false" word-wrapping="true" />
+      <increment-setting text="Tracks per playlist" value="track-limit" min="1" max="100" increment="1" integer-only="true" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" active="~show-track-limit" />
+      <slider-setting text="Min Clear Rate" value="clear-rate" min="0" max="95" increment="5" integer-only="true" formatter="clear-rate-format" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" active="~uses-clear-rate" />
+      <text text="Min Clear Rate applies to unplayed charts, BeatLeader modifier replays that raise stars, and personalized clan picks. At 0%, clear-rate filtering, chance adjustment, and the star cap for clan PP gap ranking are disabled." font-size="3.2" rich-text="false" word-wrapping="true" active="~uses-clear-rate" />
+      <slider-setting text="Replay Grace Period" value="replay-grace-period" apply-on-change="true" min="0" max="7" increment="1" integer-only="true" formatter="replay-grace-period-format" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" active="~personal-playlists" />
+      <text text="On refresh, hide recently failed charts and recently cleared replays from personal playlists." font-size="3.2" rich-text="false" word-wrapping="true" active="~personal-playlists" />
+      <toggle-setting text="Separate New and Repeat Tracks" value="separate-new-and-repeat-tracks" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" active="~personal-playlists" />
+      <toggle-setting text="Record local attempts" value="record-attempts" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" active="~show-track-limit" />
+      <text text="Use your own player IDs when recording attempts. Turn recording off when inspecting someone else's profile." font-size="3.2" rich-text="false" word-wrapping="true" active="~show-track-limit" />
+      <toggle-setting text="Import attempt history" value="import-attempts" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" active="~show-attempt-history" />
+      <toggle-setting text="Create BeatLeader playlists" value="enable-beatleader" apply-on-change="true" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
+      <toggle-setting text="BeatLeader Modifiers" value="beatleader-modifiers" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" active="~show-beatleader-modifiers" />
+      <toggle-setting text="Create ScoreSaber playlists" value="enable-scoresaber" apply-on-change="true" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
+      <dropdown-list-setting id="scoresaber-realm-row" text="ScoreSaber Realm" value="scoresaber-realm" choices="scoresaber-realms" apply-on-change="true" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
+      <text text="Main uses RankedTools predictions. ScoreSaber Native is available in PPv3." active="~enable-scoresaber" font-size="3.2" rich-text="false" word-wrapping="true" />
+      <toggle-setting text="ScoreSaber Native PP Prediction" value="scoresaber-native-prediction" apply-on-change="true" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" active="~show-scoresaber-native" />
+      <text text="Native uses ScoreSaber's suggestions and Replay Grace Period." active="~show-native-note" font-size="3.2" rich-text="false" word-wrapping="true" />
+      <toggle-setting text="Create AccSaber playlists" value="enable-accsaber" apply-on-change="true" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
+      <dropdown-list-setting id="accsaber-category-row" text="AccSaber Category" value="accsaber-category" choices="accsaber-categories" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
+      <toggle-setting text="Create BeatLeader clan playlist" value="enable-clans" apply-on-change="true" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
+      <toggle-setting text="Rank Clan Maps by PP Gap" value="legacy-clans" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" active="~enable-clans" />
+      <text text="Sort by the clan's PP gap. Min Clear Rate sets the maximum stars. Turn this off to prioritize estimated captures and personal clan impact." font-size="3.2" rich-text="false" word-wrapping="true" active="~enable-clans" />
+      <toggle-setting text="Include all clans" value="all-clans" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" active="~enable-clans" />
+      <text text="Only your primary clan receives actual contributions. Secondary-clan playlists show what-if estimates." font-size="3.2" rich-text="false" word-wrapping="true" active="~enable-clans" />
+      <toggle-setting text="Create Sync playlist" value="enable-sync" apply-on-change="true" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" />
+      <increment-setting text="Required Sync Scoreboards" value="required-sync-scoreboards" min="2" max="~sync-scoreboard-maximum" increment="1" integer-only="true" pref-width="90" pref-height="7" font-size="3.2" min-height="7" flexible-height="0" active="~enable-sync" />
+      <text text="Refresh recommendations to apply settings." font-size="3.2" rich-text="false" word-wrapping="true" />
     </vertical>
   </scroll-view>
   <vertical id="account-picker" active="~picker-open" min-height="0" pref-height="0" flexible-height="1" spacing="1" child-control-height="true" child-control-width="true" child-expand-height="false" child-expand-width="false" child-align="UpperCenter" horizontal-fit="Unconstrained" vertical-fit="Unconstrained">

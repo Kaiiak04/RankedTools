@@ -263,33 +263,55 @@ std::optional<Difficulty> BeatLeaderDifficultyAtSpeed(const Difficulty& difficul
     return rated;
 }
 
-double BeatLeaderPpv4(double accuracy, const Difficulty &d, double scoringMultiplier) {
-    if (!std::isfinite(accuracy) || accuracy <= 0 || accuracy > 1 || !std::isfinite(d.accRating) ||
-        !std::isfinite(d.passRating) || !std::isfinite(d.techRating) || !std::isfinite(d.predictedAcc) ||
-        !std::isfinite(d.sliderPercentage) || !std::isfinite(d.notes) || !d.noteSpan || !std::isfinite(*d.noteSpan) ||
-        *d.noteSpan < 0 || d.accRating < 0 || d.passRating < 0 || d.techRating < 0 ||
-        !std::isfinite(scoringMultiplier) || scoringMultiplier <= 0)
-        return 0;
-    const V4Curve curve(d);
-    double passPp = V4PassPp(d.passRating);
-    double techPp = V4TechPp(d.techRating);
-    double accFactor = 34.519 * d.accRating;
-    const double at96 = curve.Value(.96);
-    // Ranked PP uses the chosen speed's stars for the curve and bonuses.
-    // Other modifiers adjust the components without changing those stars.
-    const double stars = V4Stars(passPp * V4PassAccMultiplier(.96, d.predictedAcc) + at96 * accFactor + techPp);
-    if (scoringMultiplier != 1.0) {
-        passPp = V4PassPp(d.passRating * scoringMultiplier);
-        techPp = V4TechPp(d.techRating * scoringMultiplier);
-        accFactor *= scoringMultiplier;
+namespace {
+bool HasV4Ratings(const Difficulty& d) {
+    return std::isfinite(d.accRating) && d.accRating >= 0.0 && std::isfinite(d.passRating) && d.passRating >= 0.0 &&
+        std::isfinite(d.techRating) && d.techRating >= 0.0 && std::isfinite(d.predictedAcc) &&
+        std::isfinite(d.sliderPercentage) && std::isfinite(d.notes) && d.noteSpan &&
+        std::isfinite(*d.noteSpan) && *d.noteSpan >= 0.0;
+}
+
+// Prepare a chart once so an inverse accuracy lookup can reuse its curve.
+class V4Scoring {
+public:
+    V4Scoring(const Difficulty& d, double multiplier)
+        : curve_(d), predictedAcc_(d.predictedAcc), at96_(curve_.Value(.96)),
+          passPp_(V4PassPp(d.passRating)), techPp_(V4TechPp(d.techRating)), accFactor_(34.519 * d.accRating),
+          stars_(V4Stars(passPp_ * V4PassAccMultiplier(.96, predictedAcc_) + at96_ * accFactor_ + techPp_)),
+          power_(V4CurvePower(stars_)), lowStarMultiplier_(V4LowStarMultiplier(stars_)) {
+        // Scoring modifiers adjust the components while the chosen speed supplies the stars.
+        if (multiplier != 1.0) {
+            passPp_ = V4PassPp(d.passRating * multiplier);
+            techPp_ = V4TechPp(d.techRating * multiplier);
+            accFactor_ *= multiplier;
+        }
     }
-    double value = curve.Value(accuracy);
-    if (value > 0 && at96 > 0)
-        value = at96 * std::pow(value / at96, V4CurvePower(stars));
-    const double total =
-        1.0128 * (passPp * V4PassAccMultiplier(accuracy, d.predictedAcc) +
-                  value * accFactor * V4MidStarMultiplier(stars, accuracy, d.predictedAcc) + techPp) *
-        V4LowStarMultiplier(stars);
-    return std::isfinite(total) ? total : 0;
+
+    double Points(double accuracy) const {
+        double value = curve_.Value(accuracy);
+        if (value > 0 && at96_ > 0) value = at96_ * std::pow(value / at96_, power_);
+        const double total =
+            1.0128 * (passPp_ * V4PassAccMultiplier(accuracy, predictedAcc_) +
+                      value * accFactor_ * V4MidStarMultiplier(stars_, accuracy, predictedAcc_) + techPp_) *
+            lowStarMultiplier_;
+        return std::isfinite(total) ? total : 0.0;
+    }
+
+private:
+    V4Curve curve_;
+    double predictedAcc_, at96_, passPp_, techPp_, accFactor_, stars_, power_, lowStarMultiplier_;
+};
+} // namespace
+
+double BeatLeaderPpv4(double accuracy, const Difficulty& d, double scoringMultiplier) {
+    if (!std::isfinite(accuracy) || accuracy <= 0 || accuracy > 1 || !HasV4Ratings(d) ||
+        !std::isfinite(scoringMultiplier) || scoringMultiplier <= 0) return 0.0;
+    return V4Scoring(d, scoringMultiplier).Points(accuracy);
+}
+
+ProjectedScore ProjectBeatLeaderPpv4(const Difficulty& d, double fallbackAccuracy, PointsForecast forecast) {
+    if (!HasV4Ratings(d)) return {};
+    const V4Scoring scoring(d, 1.0);
+    return ProjectPoints([&](double accuracy) { return scoring.Points(accuracy); }, fallbackAccuracy, forecast);
 }
 } // namespace rankedpractice

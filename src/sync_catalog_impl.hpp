@@ -25,14 +25,17 @@ bool SyncBuiltInScore(const rapidjson::Value& leaderboard, RatingSystem system, 
 }
 
 bool ParseSyncPage(const std::string& body, RatingSystem system, bool scores,
-                   std::vector<MapEntry>& entries, std::string& error, PageInfo* info) {
+                   std::vector<MapEntry>& entries, std::string& error, PageInfo* info,
+                   ScoreSaberRealm scoreSaberRealm = ScoreSaberRealm::Default) {
     rapidjson::Document document;
     document.Parse(body.c_str());
     if (document.HasParseError() || !document.IsObject()) {
         error = "Sync received an invalid API page."; return false;
     }
-    if (system == RatingSystem::ScoreSaber && !HasDefaultScoreSaberRealm(document)) {
-        error = "Sync received a non-default ScoreSaber realm."; return false;
+    if (system == RatingSystem::ScoreSaber && !HasScoreSaberRealm(document, scoreSaberRealm, scores)) {
+        error = scoreSaberRealm == ScoreSaberRealm::Default ? "Sync received a non-default ScoreSaber realm."
+            : "Sync received a different ScoreSaber realm.";
+        return false;
     }
     const rapidjson::Value* rows = nullptr;
     for (const char* key : {"data", "playerScores", "leaderboards"})

@@ -387,8 +387,7 @@ double InterpolateCurve(double accuracy,
 }
 
 double ScoreSaberPp(double stars, double accuracy) {
-    // ScoreSaber's current V3 accuracy curve, expressed as a multiplier
-    // relative to 95% accuracy.
+    // ScoreSaber's Default realm curve, relative to 95% accuracy.
     static constexpr std::pair<double, double> points[] = {
         {0.00000, 0.000000}, {0.60000, 0.182232}, {0.65000, 0.586601},
         {0.70000, 0.612557}, {0.75000, 0.645181}, {0.80000, 0.687227},
@@ -491,11 +490,66 @@ double CurrentProfilePp(const WeightedProfile& profile, const std::string& key) 
     return found == profile.scores.end() ? 0.0 : found->second;
 }
 
+constexpr double kPointsBandwidth = 0.75;
+std::vector<AbilityPoint> FitPointsTrend(const std::vector<ProfileObservation>& observations) {
+    if (observations.empty() || observations.front().stars == observations.back().stars) return {};
+    // Normalize each sample's log weights so very old histories remain usable.
+    constexpr int intervals = 256;
+    std::vector<AbilityPoint> curve;
+    curve.reserve(intervals + 1);
+    std::vector<double> logWeights(observations.size());
+    for (int i = 0; i <= intervals; ++i) {
+        const double stars = std::lerp(observations.front().stars, observations.back().stars,
+                                       static_cast<double>(i) / intervals);
+        for (size_t j = 0; j < observations.size(); ++j) {
+            const double distance = (observations[j].stars - stars) / kPointsBandwidth;
+            logWeights[j] = observations[j].logWeight - 0.5 * distance * distance;
+        }
+        const double maxLogWeight = *std::max_element(logWeights.begin(), logWeights.end());
+        double weightedMean = 0.0, totalWeight = 0.0;
+        for (size_t j = 0; j < observations.size(); ++j) {
+            const double weight = std::exp(logWeights[j] - maxLogWeight);
+            if (weight == 0.0) continue;
+            totalWeight += weight;
+            weightedMean = std::lerp(weightedMean, observations[j].points, weight / totalWeight);
+        }
+        curve.push_back({stars, weightedMean, 0.0});
+    }
+    return curve;
+}
+
+PointsForecast ForecastPoints(const std::vector<AbilityPoint>& curve, double stars) {
+    if (curve.empty() || !std::isfinite(stars)) return {};
+    const auto upper = std::lower_bound(curve.begin(), curve.end(), stars,
+        [](const auto& point, double rating) { return point.stars < rating; });
+    if (upper == curve.begin() || upper == curve.end()) {
+        const auto& edge = upper == curve.begin() ? curve.front() : curve.back();
+        // Fade toward the accuracy forecast one bandwidth beyond the played range.
+        const double weight = std::max(0.0, 1.0 - std::abs(edge.stars - stars) / kPointsBandwidth);
+        return {edge.points, weight};
+    }
+    const auto& lower = *std::prev(upper);
+    return {std::lerp(lower.points, upper->points, (stars - lower.stars) / (upper->stars - lower.stars)), 1.0};
+}
+
 } // namespace
+
+double ScoreSaberPpCurve::PpAt(double accuracy) const {
+    if (accuracy <= 0.0 || maxPp <= 0.0 || points.empty() || accuracy < points.front().first) return 0.0;
+    return maxPp * InterpolateCurve(accuracy, points.data(), points.size());
+}
 
 bool IsRecommendationCharacteristic(const std::string& characteristic, RatingSystem system) {
     const auto mode = Canonical(characteristic);
     return mode == "standard" || (system == RatingSystem::BeatLeader && mode == "onesaber");
+}
+
+void FilterRecentRecommendations(std::vector<MapEntry>& entries, const std::vector<MapEntry>& scores,
+                                 const std::vector<Attempt>& attempts, int replayGracePeriodDays) {
+    const auto grace = BuildGracePeriodCharts(scores, attempts, replayGracePeriodDays);
+    std::erase_if(entries, [&](const auto& entry) {
+        return !entry.difficulties.empty() && grace.Hides(ScoreKey(entry, entry.difficulties.front()), entry.isImprovement);
+    });
 }
 
 bool HasRankedProfileEvidence(const std::vector<MapEntry>& scores, RatingSystem system) {
@@ -513,29 +567,7 @@ AbilityChart BuildAbilityChart(const std::vector<MapEntry>& scores, bool complex
     chart.scores.reserve(observations.size());
     for (const auto& point : observations) chart.scores.push_back({point.stars, point.points, point.weight});
 
-    // A Gaussian local average follows the points history without imposing a peak.
-    // Rescale each sample's log weights so even a very old history stays usable.
-    constexpr double bandwidth = 0.75;
-    constexpr int intervals = 256;
-    if (chart.minObservedStars == chart.maxObservedStars) return chart;
-    chart.curve.reserve(intervals + 1);
-    std::vector<double> logWeights(observations.size());
-    for (int i = 0; i <= intervals; ++i) {
-        const double stars = std::lerp(chart.minObservedStars, chart.maxObservedStars, static_cast<double>(i) / intervals);
-        for (size_t j = 0; j < observations.size(); ++j) {
-            const double distance = (observations[j].stars - stars) / bandwidth;
-            logWeights[j] = observations[j].logWeight - 0.5 * distance * distance;
-        }
-        const double maxLogWeight = *std::max_element(logWeights.begin(), logWeights.end());
-        double weightedMean = 0.0, totalWeight = 0.0;
-        for (size_t j = 0; j < observations.size(); ++j) {
-            const double weight = std::exp(logWeights[j] - maxLogWeight);
-            if (weight == 0.0) continue;
-            totalWeight += weight;
-            weightedMean = std::lerp(weightedMean, observations[j].points, weight / totalWeight);
-        }
-        chart.curve.push_back({stars, weightedMean, 0.0});
-    }
+    chart.curve = FitPointsTrend(observations);
     return chart;
 }
 
@@ -616,10 +648,17 @@ void EvaluateBeatLeaderSpeeds(const Difficulty& difficulty, bool compareModifier
 
 void ApplyPerformance(MapEntry& entry, const Difficulty& difficulty, RatingSystem system,
                       const AccuracyCurve& accuracy, const ClearabilityModel& clearability,
-                      bool includeClearSupport, bool speedModified = false) {
-    entry.predictedAccuracy = accuracy.Predict(difficulty.stars);
-    entry.predictedPp = system == RatingSystem::BeatLeader ? BeatLeaderPp(entry.predictedAccuracy, difficulty)
-        : ScoreSaberPp(difficulty.stars, entry.predictedAccuracy);
+                      bool includeClearSupport, bool speedModified = false, PointsForecast points = {},
+                      const ScoreSaberPpCurve* scoreSaberCurve = nullptr) {
+    const double fallbackAccuracy = accuracy.Predict(difficulty.stars);
+    const auto scoreAt = [&](double acc) {
+        if (scoreSaberCurve) return scoreSaberCurve->PpAt(acc);
+        return system == RatingSystem::BeatLeader ? BeatLeaderPp(acc, difficulty) : ScoreSaberPp(difficulty.stars, acc);
+    };
+    const auto performance = system == RatingSystem::BeatLeader && difficulty.noteSpan && points.weight > 0.0
+        ? ProjectBeatLeaderPpv4(difficulty, fallbackAccuracy, points) : ProjectPoints(scoreAt, fallbackAccuracy, points);
+    entry.predictedAccuracy = performance.accuracy;
+    entry.predictedPp = performance.points;
     // Existing chart-specific attempts do not identify the outcome at another speed.
     entry.clearChance = speedModified ? clearability.Predict(difficulty.stars)
         : clearability.Predict(difficulty.stars, ScoreKey(entry, difficulty));
@@ -707,11 +746,13 @@ std::vector<MapEntry> SelectRecommendations(std::vector<MapEntry> entries,
                                             bool rankByWeightedGain,
                                             const std::vector<Attempt>& attempts,
                                             bool beatLeaderModifiers,
-                                            int replayGracePeriodDays) {
+                                            int replayGracePeriodDays,
+                                            const ScoreSaberCurveLookup& scoreSaberCurve) {
     // AccSaber needs category curves and uses its dedicated selector.
     if (system == RatingSystem::AccSaber) return {};
     minClearRate = std::isfinite(minClearRate) ? std::clamp(minClearRate, 0.0, 0.95) : 0.50;
     AccuracyCurve accuracyCurve(profileScores.empty() ? entries : profileScores, system);
+    const auto pointsTrend = FitPointsTrend(accuracyCurve.Observations());
     const bool modifiersEnabled = system == RatingSystem::BeatLeader && beatLeaderModifiers;
     const bool compareModifiers = modifiersEnabled && accuracyCurve.HasObservations();
     const bool filterByStars = modifiersEnabled && kind == ListKind::NotPlayed && targetStars > 0.0;
@@ -723,6 +764,24 @@ std::vector<MapEntry> SelectRecommendations(std::vector<MapEntry> entries,
     const auto gracePeriod = BuildGracePeriodCharts(profileScores.empty() ? entries : profileScores, attempts,
                                                    replayGracePeriodDays);
     std::unordered_map<std::string, MapEntry> unique;
+    const auto keep = [&unique](MapEntry selected) {
+        const auto key = Canonical(selected.hash);
+        auto [found, inserted] = unique.try_emplace(key, std::move(selected));
+        if (!inserted && selected.priority > found->second.priority) found->second = std::move(selected);
+    };
+    const bool ppv3 = system == RatingSystem::ScoreSaber && static_cast<bool>(scoreSaberCurve);
+    struct CurveCandidate {
+        const MapEntry* entry;
+        const Difficulty* difficulty;
+        std::string scoreKey;
+        PointsForecast forecast;
+        double upperPriority;
+    };
+    std::vector<CurveCandidate> curveCandidates;
+    const bool unplayed = kind == ListKind::NotPlayed;
+    const auto priorityFor = [&](double gain, double chance) {
+        return unplayed ? RecommendationPriority(gain, chance, minClearRate, rankByWeightedGain) : gain;
+    };
     for (auto& entry : entries) {
         if (kind == ListKind::ToImprove && (entry.noFail || !entry.ranked)) continue;
         if (!IsValidSongHash(entry.hash) || entry.songName.empty() || entry.difficulties.empty()) continue;
@@ -739,6 +798,18 @@ std::vector<MapEntry> SelectRecommendations(std::vector<MapEntry> entries,
         for (const auto& difficulty : entry.difficulties) {
             const auto scoreKey = ScoreKey(entry, difficulty);
             if (gracePeriod.Hides(scoreKey, kind == ListKind::ToImprove)) continue;
+            if (ppv3) {
+                const double chance = clearability.Predict(difficulty.stars, scoreKey);
+                if (unplayed && chance < minClearRate) continue;
+                const auto forecast = ForecastPoints(pointsTrend, difficulty.stars);
+                // Inside the points trend, the chart curve can reduce the
+                // forecast at the accuracy bounds but cannot raise it.
+                const double upper = forecast.weight == 1.0
+                    ? priorityFor(WeightedProfileChange(weightedProfile, scoreKey, forecast.points, unplayed), chance)
+                    : std::numeric_limits<double>::infinity();
+                if (upper > 0.0) curveCandidates.push_back({&entry, &difficulty, scoreKey, forecast, upper});
+                continue;
+            }
             EvaluateBeatLeaderSpeeds(difficulty, compareModifiers,
              [&](const Difficulty& rated, std::string_view speedName, double legacyScale, const auto& adjustments) {
                 if (filterByStars && (rated.stars < std::max(1.0, targetStars - kTargetWindowStars) ||
@@ -747,16 +818,16 @@ std::vector<MapEntry> SelectRecommendations(std::vector<MapEntry> entries,
                 const bool harderReplay = kind == ListKind::ToImprove && rated.stars > difficulty.stars;
                 MapEntry performance = entry;
                 ApplyPerformance(performance, rated, system, accuracyCurve, clearability,
-                                 kind == ListKind::NotPlayed || harderReplay, !speedName.empty());
+                                 kind == ListKind::NotPlayed || harderReplay, !speedName.empty(),
+                                 ForecastPoints(pointsTrend, rated.stars));
+                if (performance.predictedPp <= 0.0) return;
                 // A PB on the chart does not establish a clear at higher stars.
                 if (harderReplay && performance.clearChance < minClearRate) return;
                 ApplyBeatLeaderScoringAdjustments(performance, rated, speedName, legacyScale, adjustments);
                 if (performance.predictedPp <= 0.0) return;
                 const double weightedGain = WeightedProfileChange(
                     weightedProfile, scoreKey, performance.predictedPp, kind == ListKind::NotPlayed);
-                const double priority = kind == ListKind::NotPlayed
-                    ? RecommendationPriority(weightedGain, performance.clearChance, minClearRate, rankByWeightedGain)
-                    : weightedGain;
+                const double priority = priorityFor(weightedGain, performance.clearChance);
                 if (priority <= bestPriority) return;
 
                 hasRecommendation = true;
@@ -770,18 +841,33 @@ std::vector<MapEntry> SelectRecommendations(std::vector<MapEntry> entries,
                 selected.weightedPpGain = weightedGain;
             });
         }
-        if (!hasRecommendation) continue;
-
-        // One playlist item per map. When the API returns several ranked
-        // eligible charts for the same hash, keep the chart with the
-        // greatest estimated profile PP gain.
-        const auto key = Canonical(selected.hash);
-        auto found = unique.find(key);
-        if (found == unique.end()) {
-            unique[key] = std::move(selected);
-            continue;
-        }
-        if (selected.priority > found->second.priority) found->second = std::move(selected);
+        if (hasRecommendation) keep(std::move(selected));
+    }
+    std::stable_sort(curveCandidates.begin(), curveCandidates.end(), [](const auto& a, const auto& b) {
+        return a.upperPriority > b.upperPriority;
+    });
+    for (const auto& candidate : curveCandidates) {
+        if (limit >= 0 && unique.size() >= static_cast<size_t>(limit) &&
+            std::count_if(unique.begin(), unique.end(), [&](const auto& item) {
+                return item.second.priority > candidate.upperPriority;
+            }) >= limit) break;
+        const auto* curve = scoreSaberCurve(*candidate.entry);
+        if (!curve) return {}; // The caller preserves its previous playlists on a curve lookup failure.
+        auto selected = *candidate.entry;
+        const auto& difficulty = *candidate.difficulty;
+        ApplyPerformance(selected, difficulty, system, accuracyCurve, clearability, unplayed, false,
+                         candidate.forecast, curve);
+        if (selected.predictedPp <= 0.0) continue;
+        const double gain = WeightedProfileChange(weightedProfile, candidate.scoreKey, selected.predictedPp, unplayed);
+        const double priority = priorityFor(gain, selected.clearChance);
+        if (priority <= 0.0) continue;
+        selected.difficulties = {difficulty};
+        selected.stars = difficulty.stars;
+        selected.priority = priority;
+        selected.currentPp = CurrentProfilePp(weightedProfile, candidate.scoreKey);
+        selected.isImprovement = !unplayed;
+        selected.weightedPpGain = gain;
+        keep(std::move(selected));
     }
 
     std::vector<MapEntry> result;
@@ -799,7 +885,8 @@ std::vector<MapEntry> SelectRecommendations(std::vector<MapEntry> entries,
 double EstimateRecommendationTargetStars(const std::vector<MapEntry>& profileScores,
                                          RatingSystem system,
                                          double minClearRate,
-                                         const std::vector<Attempt>& attempts) {
+                                         const std::vector<Attempt>& attempts,
+                                         ScoreSaberRealm scoreSaberRealm) {
     minClearRate = std::isfinite(minClearRate) ? std::clamp(minClearRate, 0.0, 0.95) : 0.50;
     const AccuracyCurve accuracyCurve(profileScores, system);
     auto resolvedAttempts = attempts;
@@ -817,26 +904,33 @@ double EstimateRecommendationTargetStars(const std::vector<MapEntry>& profileSco
     if (!accuracyCurve.HasObservations() || weightedProfile.scores.empty()) return cautiousTarget(7.0);
 
     double targetStars = 0.0;
-    double bestGain = -1.0;
-    if (system == RatingSystem::ScoreSaber) {
+    double bestGain = 0.0;
+    const std::string newChartKey = "rankedtools-target";
+    const auto consider = [&](double stars, double pp) {
+        if (pp <= 0.0) return;
+        const double weightedGain = WeightedProfileChange(weightedProfile, newChartKey, pp, true);
+        const double gain = RecommendationPriority(weightedGain, clearability.Predict(stars), minClearRate);
+        if (gain <= bestGain) return;
+        bestGain = gain;
+        targetStars = stars;
+    };
+    const auto pointsTrend = FitPointsTrend(accuracyCurve.Observations());
+    const bool scoreSaberPpv3 = system == RatingSystem::ScoreSaber && scoreSaberRealm == ScoreSaberRealm::Ppv3;
+    if (!pointsTrend.empty()) {
+        for (const auto& point : pointsTrend) {
+            if (point.stars < 1.0 || (system == RatingSystem::ScoreSaber && !scoreSaberPpv3 && point.stars > 20.0)) continue;
+            const double pp = system == RatingSystem::ScoreSaber && !scoreSaberPpv3
+                ? std::min(point.points, ScoreSaberPp(point.stars, .999)) : point.points;
+            consider(point.stars, pp);
+        }
+    } else if (scoreSaberPpv3) {
+        // A per-chart scoring curve has no equivalent for a synthetic star rating.
+        return cautiousTarget(std::max(1.0, accuracyCurve.MinStars()));
+    } else if (system == RatingSystem::ScoreSaber) {
         const double minStars = std::max(1.0, accuracyCurve.MinStars());
         const double maxStars = std::min(20.0, accuracyCurve.MaxStars());
-        for (double stars = minStars; stars <= maxStars + 1e-6; stars += 0.05) {
-            const double pp = ScoreSaberPp(stars, accuracyCurve.Predict(stars));
-            MapEntry hypothetical;
-            hypothetical.hash = "rankedtools-target-" + std::to_string(static_cast<int>(stars * 100.0));
-            Difficulty difficulty{"Standard", "ExpertPlus", stars};
-            const double weightedGain = WeightedProfileChange(
-                weightedProfile, ScoreKey(hypothetical, difficulty), pp, true);
-            const double gain = RecommendationPriority(weightedGain, clearability.Predict(stars), minClearRate);
-            if (gain <= 0.0) continue;
-            if (gain > bestGain) {
-                bestGain = gain;
-                targetStars = stars;
-            }
-        }
+        if (minStars <= maxStars + 1e-6) consider(minStars, ScoreSaberPp(minStars, accuracyCurve.Predict(minStars)));
     } else {
-        size_t index = 0;
         std::unordered_map<std::string, bool> seen;
         for (const auto& entry : profileScores) {
             if (entry.noFail || !entry.ranked) continue;
@@ -845,20 +939,7 @@ double EstimateRecommendationTargetStars(const std::vector<MapEntry>& profileSco
                 const auto scoreKey = ScoreKey(entry, difficulty);
                 if (seen.contains(scoreKey)) continue;
                 seen[scoreKey] = true;
-                const double pp = BeatLeaderPp(accuracyCurve.Predict(difficulty.stars), difficulty);
-                if (pp <= 0.0) continue;
-                MapEntry hypothetical;
-                hypothetical.hash = "rankedtools-target-" + std::to_string(index++);
-                Difficulty targetDifficulty = difficulty;
-                const double weightedGain = WeightedProfileChange(
-                    weightedProfile, ScoreKey(hypothetical, targetDifficulty), pp, true);
-                const double gain = RecommendationPriority(weightedGain,
-                    clearability.Predict(difficulty.stars), minClearRate);
-                if (gain <= 0.0) continue;
-                if (gain > bestGain) {
-                    bestGain = gain;
-                    targetStars = difficulty.stars;
-                }
+                consider(difficulty.stars, BeatLeaderPp(accuracyCurve.Predict(difficulty.stars), difficulty));
             }
         }
     }

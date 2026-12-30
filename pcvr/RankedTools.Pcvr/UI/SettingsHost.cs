@@ -7,6 +7,7 @@ using Legato.Presentation;
 using Newtonsoft.Json.Linq;
 using RankedTools.Pcvr.Core;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace RankedTools.Pcvr.UI;
 
@@ -21,6 +22,8 @@ internal sealed class SettingsHost : ObservableHost, IDisposable
     private long rowRevision;
     private PluginConfig Config => session.Config;
     [UIObject("settings-layout")] private GameObject layoutRoot = null!;
+    [UIComponent("scoresaber-realm-row")] private LayoutElement scoreSaberRealmRow = null!;
+    [UIComponent("accsaber-category-row")] private LayoutElement accSaberCategoryRow = null!;
     [UIComponent("avatar-0")] private ImageView avatar0 = null!;
     [UIComponent("avatar-1")] private ImageView avatar1 = null!;
     [UIComponent("avatar-2")] private ImageView avatar2 = null!;
@@ -32,6 +35,17 @@ internal sealed class SettingsHost : ObservableHost, IDisposable
     [UIValue("scoresaber-account")] public string ScoreSaberAccount => AccountLabel("ScoreSaber",Config.ScoreSaberPlayerId,Config.ScoreSaberPlayerName);
     [UIValue("accsaber-account")] public string AccSaberAccount => AccountLabel("AccSaber",Config.AccSaberPlayerId,Config.AccSaberPlayerName);
     [UIValue("accsaber-categories")] public IList AccSaberCategories => PluginConfig.AccSaberCategoryLabels;
+    [UIValue("scoresaber-realms")] public IList ScoreSaberRealms { get; } = new[] { "Main (Default)", "PPv3" };
+    [UIValue("scoresaber-realm")]
+    public string ScoreSaberRealm
+    {
+        get => (string)ScoreSaberRealms[PluginConfig.NormalizeScoreSaberRealm(Config.ScoreSaberRealm) - 1]!;
+        set
+        {
+            Config.ScoreSaberRealm = PluginConfig.NormalizeScoreSaberRealm(ScoreSaberRealms.IndexOf(value) + 1);
+            Notify();
+        }
+    }
     [UIValue("beatleader-modifiers")] public bool BeatLeaderModifiers { get=>Config.BeatLeaderModifiers; set=>Config.BeatLeaderModifiers=value; }
     [UIValue("accsaber-category")] public string AccSaberCategory
     {
@@ -40,7 +54,20 @@ internal sealed class SettingsHost : ObservableHost, IDisposable
     }
     [UIValue("required-sync-scoreboards")] public int RequiredSyncScoreboards { get=>PluginConfig.NormalizeRequiredSyncScoreboards(Config.RequiredSyncScoreboards); set=>Config.RequiredSyncScoreboards=PluginConfig.NormalizeRequiredSyncScoreboards(value); }
     [UIValue("sync-scoreboard-maximum")] public int SyncScoreboardMaximum => PluginConfig.Scoreboards.Length;
-    [UIValue("enable-accsaber")] public bool EnableAccSaber { get=>Config.EnableAccSaber; set=>Config.EnableAccSaber=value; }
+    [UIValue("enable-accsaber")] public bool EnableAccSaber { get=>Config.EnableAccSaber; set { Config.EnableAccSaber=value; UpdateDropdownVisibility(); Notify(); } }
+    [UIValue("scoresaber-native-prediction")]
+    public bool ScoreSaberNativePrediction
+    {
+        get => Config.ScoreSaberNativePrediction;
+        set { Config.ScoreSaberNativePrediction = value; Notify(); }
+    }
+    [UIValue("personal-playlists")] public bool HasPersonalPlaylists => Config.HasPersonalPlaylists;
+    [UIValue("show-track-limit")] public bool ShowsTrackLimit => Config.ShowsTrackLimit;
+    [UIValue("uses-clear-rate")] public bool ShowsClearRate => Config.ShowsClearRate;
+    [UIValue("show-attempt-history")] public bool ShowsAttemptHistory => Config.ShowsAttemptHistory;
+    [UIValue("show-beatleader-modifiers")] public bool ShowsBeatLeaderModifiers => Config.ShowsBeatLeaderModifiers;
+    [UIValue("show-scoresaber-native")] public bool ShowsScoreSaberNative => Config.ShowsScoreSaberNative;
+    [UIValue("show-native-note")] public bool ShowsNativeNote => Config.ShowsScoreSaberNative && Config.UsesScoreSaberNative;
     private string AccountLabel(string name,string id,string selected) => name+": "+(id.Length==0?"Not selected":selected.Length==0?"Saved account":selected)+(showIds&&id.Length>0?"\nID: "+id:"");
     [UIValue("picker-open")] public bool PickerOpen => picker;
     [UIValue("show-settings")] public bool ShowSettings => !picker;
@@ -78,17 +105,21 @@ internal sealed class SettingsHost : ObservableHost, IDisposable
     public int ReplayGracePeriodDays
     {
         get => PluginConfig.NormalizeReplayGracePeriodDays(Config.ReplayGracePeriodDays);
-        set => Config.ReplayGracePeriodDays = PluginConfig.NormalizeReplayGracePeriodDays(value);
+        set
+        {
+            Config.ReplayGracePeriodDays = PluginConfig.NormalizeReplayGracePeriodDays(value);
+            Notify();
+        }
     }
     [UIAction("replay-grace-period-format")] private string FormatReplayGracePeriod(int days) =>
         days == 0 ? "Off" : days == 1 ? "1 day" : days + " days";
     [UIValue("separate-new-and-repeat-tracks")] public bool SeparateNewAndRepeatTracks { get=>Config.SeparateNewAndRepeatTracks; set=>Config.SeparateNewAndRepeatTracks=value; }
     [UIValue("record-attempts")] public bool RecordAttempts { get=>Config.RecordLocalAttempts; set=>Config.RecordLocalAttempts=value; }
     [UIValue("import-attempts")] public bool ImportAttempts { get=>Config.ImportAttemptHistory; set=>Config.ImportAttemptHistory=value; }
-    [UIValue("enable-beatleader")] public bool EnableBeatLeader { get=>Config.EnableBeatLeader; set=>Config.EnableBeatLeader=value; }
-    [UIValue("enable-scoresaber")] public bool EnableScoreSaber { get=>Config.EnableScoreSaber; set=>Config.EnableScoreSaber=value; }
-    [UIValue("enable-clans")] public bool EnableClans { get=>Config.EnableClanPlaylist; set=>Config.EnableClanPlaylist=value; }
-    [UIValue("enable-sync")] public bool EnableSync { get=>Config.EnableSyncPlaylist; set=>Config.EnableSyncPlaylist=value; }
+    [UIValue("enable-beatleader")] public bool EnableBeatLeader { get=>Config.EnableBeatLeader; set { Config.EnableBeatLeader=value; Notify(); } }
+    [UIValue("enable-scoresaber")] public bool EnableScoreSaber { get=>Config.EnableScoreSaber; set { Config.EnableScoreSaber=value; UpdateDropdownVisibility(); Notify(); } }
+    [UIValue("enable-clans")] public bool EnableClans { get=>Config.EnableClanPlaylist; set { Config.EnableClanPlaylist=value; Notify(); } }
+    [UIValue("enable-sync")] public bool EnableSync { get=>Config.EnableSyncPlaylist; set { Config.EnableSyncPlaylist=value; UpdateDropdownVisibility(); Notify(); } }
     [UIValue("legacy-clans")] public bool LegacyClans { get=>Config.LegacyClanPlaylists; set=>Config.LegacyClanPlaylists=value; }
     [UIValue("all-clans")] public bool AllClans { get=>Config.ClanPlaylistAllClans; set=>Config.ClanPlaylistAllClans=value; }
 
@@ -165,9 +196,17 @@ internal sealed class SettingsHost : ObservableHost, IDisposable
         else { Config.ScoreSaberPlayerId=id; Config.ScoreSaberPlayerName=name; }
         Cancel();
     }
+    private void UpdateDropdownVisibility()
+    {
+        // The dropdown tag exposes the whole row through its layout element.
+        if (scoreSaberRealmRow != null) scoreSaberRealmRow.gameObject.SetActive(Config.ShowsScoreSaberRealm);
+        if (accSaberCategoryRow != null) accSaberCategoryRow.gameObject.SetActive(Config.EnableAccSaber);
+    }
+
     [UIAction("#post-parse")] private async void Parsed()
     {
         MenuLayout.Configure(layoutRoot);
+        UpdateDropdownVisibility();
         foreach(var provider in PluginConfig.Scoreboards)
         {
             var id=provider=="AccSaber"?Config.AccSaberPlayerId:provider=="BeatLeader"?Config.BeatLeaderPlayerId:Config.ScoreSaberPlayerId; if(id.Length==0)continue;

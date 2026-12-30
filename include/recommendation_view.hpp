@@ -15,7 +15,7 @@ void ConfigureRecommendationPreviews(double minClearRate, bool separateNewAndRep
                                       bool enableBeatLeader, bool enableScoreSaber,
                                       bool enableClans = false, bool enableSync = false,
                                       bool enableAccSaber = false, const std::string& accCategory = "overall",
-                                      int requiredSyncScoreboards = 2);
+                                      int requiredSyncScoreboards = 2, bool scoreSaberNativePrediction = false);
 void PublishPlaylistError(const std::string& service, const std::string& error);
 void PublishSyncError(const std::string& error);
 void PublishClanPreviews(const std::vector<ClanPlaylistRecommendations>& playlists);

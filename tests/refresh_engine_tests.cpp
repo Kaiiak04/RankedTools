@@ -15,6 +15,8 @@ bool failFetch{}, failWrite{}, failClan{}, failMember{}, emptyMembership{};
 bool failSyncOnce{}, throwSync{};
 int checks{}, fetches{};
 bool capturedBeatLeaderModifiers{}, capturedClanModifiers{};
+bool capturedScoreSaberNative{};
+ScoreSaberRealm capturedScoreSaberRealm{}, capturedSyncScoreSaberRealm{};
 #define CHECK(x)                                                                                                       \
     do {                                                                                                               \
         ++checks;                                                                                                      \
@@ -29,6 +31,8 @@ void Reset() {
     fetches = 0;
     capturedBeatLeaderModifiers = false;
     capturedClanModifiers = false;
+    capturedScoreSaberNative = false;
+    capturedScoreSaberRealm = capturedSyncScoreSaberRealm = ScoreSaberRealm::Default;
 }
 } // namespace
 namespace rankedpractice {
@@ -39,11 +43,16 @@ std::string PlaylistFileName(const std::string &service, ListKind kind) {
 std::string PlaylistTitle(const std::string &service, ListKind kind) { return PlaylistFileName(service, kind); }
 std::string ClanPlaylistFileName(const std::string &clan, bool all) { return clan + (all ? "_all" : "_main"); }
 bool FetchRecommendations(const std::string &service, const std::string &, ListKind kind, int, std::vector<MapEntry> &entries,
-                          std::string &error, double, StarRange *, ScoreHistory *history, bool modifiers, int) {
+                          std::string &error, double, StarRange *, ScoreHistory *history, bool modifiers, int,
+                          ScoreSaberRealm scoreSaberRealm, bool scoreSaberNativePrediction) {
     std::lock_guard lock(mutex);
     ++fetches;
     if (service == "BeatLeader") capturedBeatLeaderModifiers = modifiers;
     history->loaded = true;
+    if (service == "ScoreSaber") {
+        capturedScoreSaberRealm = scoreSaberRealm;
+        capturedScoreSaberNative = scoreSaberNativePrediction;
+    }
     if (failFetch && kind == ListKind::ToImprove) {
         error = "incomplete pages";
         return false;
@@ -113,6 +122,7 @@ bool FetchSyncPlaylist(const std::vector<SyncAccount>& accounts, int required, s
                        std::string& error) {
     const auto& bl=accounts[0].playerId; const auto& ss=accounts[1].playerId;
     auto* blHistory=accounts[0].history; auto* ssHistory=accounts[1].history;
+    capturedSyncScoreSaberRealm = accounts[1].scoreSaberRealm;
     CHECK(required == 2 || required == 3);
     ++fetches;
     if (throwSync) throw std::runtime_error("AccSaber simulated exception");
@@ -138,6 +148,36 @@ int main() {
             std::ifstream input(diagnosticFile, std::ios::binary);
             return std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
         };
+        RefreshSettings display;
+        display.enableBeatLeader = display.enableClanPlaylist = false;
+        auto visible = VisibleSettings(display);
+        CHECK(visible.personalPlaylists && visible.tracks && visible.attemptHistory);
+        CHECK(visible.scoreSaberRealm && visible.scoreSaberNative && !visible.minClearRate && !visible.beatLeaderModifiers);
+        display.replayGracePeriodDays = 0;
+        CHECK(VisibleSettings(display).personalPlaylists && !VisibleSettings(display).attemptHistory);
+        display.scoreSaberRealm = ScoreSaberRealm::Default;
+        visible = VisibleSettings(display);
+        CHECK(visible.scoreSaberRealm && !visible.scoreSaberNative && visible.minClearRate && visible.attemptHistory);
+        display.scoreSaberRealm = ScoreSaberRealm::Ppv3;
+        display.scoreSaberNativePrediction = false;
+        CHECK(VisibleSettings(display).scoreSaberNative && VisibleSettings(display).minClearRate);
+        display.scoreSaberNativePrediction = true;
+        display.enableAccSaber = true;
+        CHECK(VisibleSettings(display).minClearRate && !VisibleSettings(display).beatLeaderModifiers);
+        display.enableAccSaber = false;
+        display.enableBeatLeader = true;
+        CHECK(VisibleSettings(display).minClearRate && VisibleSettings(display).beatLeaderModifiers);
+        display.enableBeatLeader = display.enableScoreSaber = false;
+        display.enableClanPlaylist = true;
+        visible = VisibleSettings(display);
+        CHECK(!visible.personalPlaylists && visible.tracks && visible.minClearRate && visible.beatLeaderModifiers);
+        display.enableClanPlaylist = false;
+        CHECK(!VisibleSettings(display).scoreSaberRealm);
+        display.enableSyncPlaylist = true;
+        visible = VisibleSettings(display);
+        CHECK(visible.scoreSaberRealm && !visible.scoreSaberNative && !visible.personalPlaylists);
+        CHECK(!visible.tracks && !visible.minClearRate && !visible.attemptHistory && !visible.beatLeaderModifiers);
+
         RefreshSettings s;
         s.beatLeaderPlayerId = "123";
         s.scoreSaberPlayerId = "456";
@@ -213,11 +253,27 @@ int main() {
         Reset();
         s.enableBeatLeader = true;
         s.enableScoreSaber = true;
+        s.scoreSaberRealm = ScoreSaberRealm::Ppv3;
         s.separateNewAndRepeatTracks = true;
         result = RunRefresh(s, {});
         CHECK(result.succeeded);
         CHECK(writes.size() == 4);
         CHECK(fetches == 4);
+        CHECK(capturedScoreSaberRealm == ScoreSaberRealm::Ppv3 && capturedScoreSaberNative);
+        Reset();
+        s.scoreSaberRealm = ScoreSaberRealm::Default;
+        CHECK(RunRefresh(s, {}).succeeded);
+        CHECK(capturedScoreSaberRealm == ScoreSaberRealm::Default && !capturedScoreSaberNative);
+        CHECK(s.scoreSaberNativePrediction);
+        Reset();
+        s.scoreSaberRealm = ScoreSaberRealm::Ppv3;
+        CHECK(RunRefresh(s, {}).succeeded);
+        CHECK(capturedScoreSaberRealm == ScoreSaberRealm::Ppv3 && capturedScoreSaberNative);
+        Reset();
+        s.scoreSaberNativePrediction = false;
+        CHECK(RunRefresh(s, {}).succeeded);
+        CHECK(capturedScoreSaberRealm == ScoreSaberRealm::Ppv3 && !capturedScoreSaberNative);
+        s.scoreSaberNativePrediction = true;
         Reset();
         s.enableBeatLeader = s.enableScoreSaber = s.enableClanPlaylist = false;
         s.enableSyncPlaylist = true; s.limit = 1; s.separateNewAndRepeatTracks = false; s.minClearRate = .95;
@@ -228,6 +284,7 @@ int main() {
         result = RunRefresh(s, observer);
         CHECK(result.succeeded && result.filesChanged && syncSongs == 205 && fetches == 1);
         CHECK(writes == std::vector<std::string>{"Sync3"});
+        CHECK(capturedSyncScoreSaberRealm == ScoreSaberRealm::Ppv3);
         Reset(); failFetch = true;
         std::string syncError;
         observer.syncError = [&](const std::string& error) { syncError = error; };
